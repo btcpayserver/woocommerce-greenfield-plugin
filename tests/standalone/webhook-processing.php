@@ -47,17 +47,34 @@ namespace {
 		public array $meta = ['BTCPay_id' => 'invoice-a'];
 		public string $total = '100.00';
 		public string $currency = 'USD';
+		public array $items = [];
 		public array $notes = [];
 		public int $completions = 0;
 		public function get_payment_method() { return $this->paymentMethod; }
 		public function get_status() { return $this->status; }
 		public function has_status($statuses) { return in_array($this->status, (array) $statuses, true); }
 		public function add_order_note($note) { $this->notes[] = $note; }
+		public function get_id() { return 42; }
 		public function get_meta($key) { return $this->meta[$key] ?? ''; }
 		public function update_meta_data($key, $value) { $this->meta[$key] = $value; }
+		// Emulate WooCommerce meta rows: BTCPay_former_id is appended as separate rows.
+		public function add_meta_data($key, $value, $unique = true) {
+			if ($key === 'BTCPay_former_id' && !$unique) {
+				$rows = $this->meta[$key] ?? '';
+				$rows = is_array($rows) ? $rows : (is_string($rows) && $rows !== '' ? [$rows] : []);
+				$rows[] = $value;
+				$this->meta[$key] = count($rows) === 1 ? $rows[0] : $rows;
+			} else {
+				$this->meta[$key] = $value;
+			}
+		}
+		public function delete_meta_data($key) { unset($this->meta[$key]); }
 		public function save() {}
 		public function get_total() { return $this->total; }
 		public function get_currency() { return $this->currency; }
+		public function get_items() {
+			return array_map(static fn($qty) => new WC_Order_Item($qty), $this->items);
+		}
 		public function update_status($status) { $this->status = str_replace('wc-', '', $status); }
 		public function payment_complete() {
 			if (in_array($this->status, ['pending', 'on-hold', 'failed', 'cancelled'], true)) {
@@ -65,6 +82,10 @@ namespace {
 				$this->status = 'processing';
 			}
 		}
+	}
+	class WC_Order_Item {
+		public function __construct(public int $quantity) {}
+		public function get_quantity() { return $this->quantity; }
 	}
 	class WebhookProcessingGateway extends AbstractGateway {
 		public function __construct() { $this->apiHelper = new GreenfieldApiHelper(); }
@@ -75,20 +96,25 @@ namespace {
 
 	function wc_get_orders($query) {
 		WebhookProcessingState::$orderLookups++;
-		// Emulate the meta_query from processWebhook: match orders by the current
-		// invoice id (BTCPay_id) or any superseded id (BTCPay_former_ids).
-		$invoiceId = null;
-		foreach (($query['meta_query'] ?? []) as $condition) {
-			if (($condition['key'] ?? '') === 'BTCPay_id') { $invoiceId = $condition['value']; }
-		}
-		if ($invoiceId === null) {
+		// Emulate the lookups from processWebhook: first the active invoice id
+		// (BTCPay_id), then superseded ids stored as individual BTCPay_former_id rows.
+		$metaKey = $query['meta_key'] ?? null;
+		if ($metaKey === null) {
 			return WebhookProcessingState::$orders;
 		}
+		$invoiceId = (string) $query['meta_value'];
 		$matches = [];
 		foreach (WebhookProcessingState::$orders as $order) {
-			$formerIds = $order->get_meta('BTCPay_former_ids');
-			if ($order->get_meta('BTCPay_id') === $invoiceId || (is_array($formerIds) && in_array($invoiceId, $formerIds, true))) {
-				$matches[] = $order;
+			if ($metaKey === 'BTCPay_id') {
+				if ($order->get_meta('BTCPay_id') === $invoiceId) {
+					$matches[] = $order;
+				}
+			} elseif ($metaKey === 'BTCPay_former_id') {
+				$former = $order->get_meta('BTCPay_former_id');
+				$rows = is_array($former) ? $former : (is_string($former) && $former !== '' ? [$former] : []);
+				if (in_array($invoiceId, $rows, true)) {
+					$matches[] = $order;
+				}
 			}
 		}
 		return $matches;
@@ -145,6 +171,8 @@ namespace {
 		CurlClient::$invoiceData = $fixture['invoice'] ?? ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'];
 		CurlClient::$invoiceStatus = $fixture['apiStatus'] ?? 200;
 		CurlClient::$invoiceTimeout = $fixture['timeout'] ?? false;
+		CurlClient::$markInvalidStatus = $fixture['markInvalidStatus'] ?? 200;
+		CurlClient::$markInvalidTimeout = $fixture['markInvalidTimeout'] ?? false;
 		(new WebhookProcessingGateway())->processWebhook();
 		finishWebhook(200);
 	}
@@ -284,13 +312,14 @@ namespace {
 
 	// MEDIUM-04: webhooks for a superseded invoice still resolve the order; only
 	// money-arriving events act on it, lifecycle events are ignored.
-	$formerOrder = ['meta' => ['BTCPay_id' => 'invoice-b', 'BTCPay_former_ids' => ['invoice-a']]];
+	$formerOrder = ['meta' => ['BTCPay_id' => 'invoice-b', 'BTCPay_former_id' => 'invoice-a']];
 	$result = requestWebhook([
 		'order' => $formerOrder,
 		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-old'],
 	]);
 	checkSame(200, $result['response'], 'Lifecycle event for a superseded invoice stays acknowledged');
 	checkSame([], $result['requests'], 'Superseded lifecycle event does not contact the API');
+	checkSame('invoice-b', $result['order']['meta']['BTCPay_id'], 'Superseded lifecycle event does not switch the order invoice');
 	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Superseded lifecycle event is not remembered');
 	$result = requestWebhook([
 		'order' => $formerOrder,
@@ -299,6 +328,96 @@ namespace {
 	]);
 	checkSame(200, $result['response'], 'Late settlement of a superseded invoice succeeds');
 	checkSame(1, $result['order']['completions'], 'Payment on a superseded invoice completes the order');
+	checkSame('invoice-a', $result['order']['meta']['BTCPay_id'], 'Paid superseded invoice becomes the order invoice again (refunds/payment data)');
+	checkSame(['invoice-a', 'invoice-b'], $result['order']['meta']['BTCPay_former_id'], 'Both replaced invoices are remembered as superseded');
+	checkSame('1', $result['order']['meta']['BTCPay_payment_settled'] ?? '', 'Settlement evidence is persisted');
+	checkSame(['GET', 'POST', 'GET'], array_column($result['requests'], 'method'), 'Verify, invalidate the replaced invoice, load payment data');
+
+	// If the invalidation of the still-payable replacement fails, the order still
+	// completes, but a warning notes the double-payment risk.
+	$result = requestWebhook([
+		'order' => $formerOrder,
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-late2'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'],
+		'markInvalidStatus' => 500,
+	]);
+	checkSame(200, $result['response'], 'Failed invalidation of the replacement still settles the paid invoice');
+	checkSame(1, $result['order']['completions'], 'Settlement is not blocked by a failed invalidation');
+	checkSame(2, count($result['order']['notes']), 'A warning is added about the still-payable replacement');
+
+	// Review: promotions and currency rounding are covered by the creation-time
+	// snapshot; the snapshot path needs no gateway context and tolerates BTCPay's
+	// server-side rounding of the invoice price.
+	$result = requestWebhook([
+		'order' => ['meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_invoice_amount' => '100.00000000',
+			'BTCPay_invoice_currency' => 'USD',
+			'BTCPay_amount_basis' => 'total:100.00:USD',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-snap'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00000000', 'currency' => 'USD'],
+	]);
+	checkSame(1, $result['order']['completions'], 'Matching creation snapshot settles the order');
+	$result = requestWebhook([
+		'order' => ['total' => '19.994', 'currency' => 'EUR', 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_invoice_amount' => '19.99',
+			'BTCPay_invoice_currency' => 'EUR',
+			'BTCPay_amount_basis' => 'total:19.994:EUR',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-round'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '19.99', 'currency' => 'EUR'],
+	]);
+	checkSame(1, $result['order']['completions'], 'BTCPay-rounded invoice price still matches the snapshot');
+	$result = requestWebhook([
+		'order' => ['total' => '150.00', 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_invoice_amount' => '100.00',
+			'BTCPay_invoice_currency' => 'USD',
+			'BTCPay_amount_basis' => 'total:100.00:USD',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-changed'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'],
+	]);
+	checkSame(200, $result['response'], 'Order changed after creation stays acknowledged');
+	checkSame(0, $result['order']['completions'], 'Changing the order total blocks completion by the stale invoice');
+	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Changed-order delivery stays retryable');
+	// The amount basis can also be a promotion item quantity, resolvable without
+	// gateway context in the webhook.
+	$result = requestWebhook([
+		'order' => ['items' => [1, 1], 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_invoice_amount' => '2',
+			'BTCPay_invoice_currency' => 'BTC',
+			'BTCPay_amount_basis' => 'quantity:2:',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-promo'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '2', 'currency' => 'BTC'],
+	]);
+	checkSame(1, $result['order']['completions'], 'Promotion (token quantity) snapshot settles without gateway context');
+
+	// Review: a cheap superseded invoice must not move a paid-late order into a paid
+	// status either (InvoicePaymentSettled amount check).
+	$result = requestWebhook([
+		'order' => $formerOrder + ['status' => 'cancelled'],
+		'payload' => ['type' => 'InvoicePaymentSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-cheap'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '50.00', 'currency' => 'USD'],
+	]);
+	checkSame(200, $result['response'], 'Cheap superseded paid-late invoice stays acknowledged');
+	checkSame('cancelled', $result['order']['status'], 'Cheap superseded invoice does not move the order to a paid status');
+	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Cheap superseded paid-late delivery is not remembered');
+
+	// Review: the persisted settlement evidence protects orders even when a status
+	// mapping would otherwise hide the payment state.
+	$result = requestWebhook([
+		'order' => ['status' => 'on-hold', 'meta' => ['BTCPay_id' => 'invoice-a', 'BTCPay_payment_settled' => '1']],
+		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-marker'],
+	]);
+	checkSame(200, $result['response'], 'Marker-guarded order stays acknowledged');
+	checkSame('on-hold', $result['order']['status'], 'Settled-marker guard prevents regression even on early-lifecycle statuses');
+	checkSame(['delivery-marker'], $result['order']['meta']['BTCPay_processed_deliveries'] ?? null, 'Marker-guarded delivery is remembered');
+
 
 	// LOW-06: an unverifiable paid amount defers the decision instead of misclassifying
 	// a paid-late order as partially paid.

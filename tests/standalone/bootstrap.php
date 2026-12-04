@@ -122,6 +122,8 @@ namespace BTCPayServer\Http {
 		public static ?array $invoiceData = null;
 		public static int $invoiceStatus = 200;
 		public static bool $invoiceTimeout = false;
+		public static int $markInvalidStatus = 200;
+		public static bool $markInvalidTimeout = false;
 
 		public function request(string $method, string $url, array $headers = [], string $body = ''): ResponseInterface {
 			self::$requests[] = ['method' => $method, 'url' => $url, 'body' => $body];
@@ -156,6 +158,12 @@ namespace BTCPayServer\Http {
 				}
 				$status = self::$invoiceStatus;
 				$data = self::$invoiceData;
+			} elseif ($method === 'POST' && preg_match('~/invoices/[^/]+/status$~', $url)) {
+				if (self::$markInvalidTimeout) {
+					throw new \RuntimeException('Simulated connection timeout.');
+				}
+				$status = self::$markInvalidStatus;
+				$data = [];
 			} elseif ($method !== 'GET' || !str_ends_with($url, '/payment-methods')) {
 				self::$unexpectedRequests[] = [$method, $url];
 				throw new \LogicException('Unexpected HTTP request.');

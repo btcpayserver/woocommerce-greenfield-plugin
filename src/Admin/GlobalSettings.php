@@ -203,24 +203,27 @@ class GlobalSettings extends \WC_Settings_Page {
 			];
 		}
 
-		return [
-			// Section connection.
-			'title_connection' => [
-				'title' => esc_html_x(
-					'Connection settings',
-					'global_settings',
-					'btcpay-greenfield-for-woocommerce'
-				),
-				'type' => 'title',
-				'desc' => sprintf(
-					/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
-					_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
-					BTCPAYSERVER_VERSION,
-					PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
-				),
-				'id' => 'btcpay_gf_connection'
+		return array_merge(
+			[
+				// Section connection.
+				'title_connection' => [
+					'title' => esc_html_x(
+						'Connection settings',
+						'global_settings',
+						'btcpay-greenfield-for-woocommerce'
+					),
+					'type' => 'title',
+					'desc' => sprintf(
+						/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
+						_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+						BTCPAYSERVER_VERSION,
+						PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
+					),
+					'id' => 'btcpay_gf_connection'
+				],
 			],
-			...$connectionFields,
+			$connectionFields,
+			[
 			'sectionend_connection' => [
 				'type' => 'sectionend',
 				'id' => 'btcpay_gf_connection',
@@ -312,7 +315,8 @@ class GlobalSettings extends \WC_Settings_Page {
 				'type' => 'sectionend',
 				'id' => 'btcpay_gf',
 			],
-		];
+			]
+		);
 	}
 
 	/**

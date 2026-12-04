@@ -522,23 +522,21 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 					wp_die('No BTCPay invoiceId provided, aborting.');
 				}
 
-				// Load the order by metadata field BTCPay_id. Superseded invoices are
-				// tracked in BTCPay_former_ids so webhooks for a replaced invoice still
-				// resolve their order instead of being silently dropped.
+				// Load the order by metadata field BTCPay_id. Superseded invoices are stored
+				// as individual BTCPay_former_id rows, so deliveries for a replaced invoice
+				// still resolve their order instead of being silently dropped. The lookups
+				// use the same meta_key/meta_value primitive as before (reliable on both
+				// legacy order storage and HPOS); exact matches, no serialized-array LIKE.
 				$orders = wc_get_orders([
-					'meta_query' => [
-						'relation' => 'OR',
-						[
-							'key' => 'BTCPay_id',
-							'value' => $postData->invoiceId,
-						],
-						[
-							'key' => 'BTCPay_former_ids',
-							'value' => $postData->invoiceId,
-							'compare' => 'LIKE',
-						],
-					],
+					'meta_key' => 'BTCPay_id',
+					'meta_value' => $postData->invoiceId
 				]);
+				if (count($orders) === 0) {
+					$orders = wc_get_orders([
+						'meta_key' => 'BTCPay_former_id',
+						'meta_value' => $postData->invoiceId
+					]);
+				}
 
 				// Abort if no orders found.
 				if (count($orders) === 0) {
@@ -658,21 +656,35 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 		// Never let events describing earlier lifecycle stages move orders out of paid
 		// statuses. This protects paid orders from webhook replays and out-of-order
 		// deliveries (e.g. a settled order resting in 'processing' being cancelled by a
-		// late InvoiceExpired, or an operator-remapped custom "settled" status).
+		// late InvoiceExpired).
 		// Note: transitions from cancelled/failed need to stay possible (late payments after
 		// expiration, see InvoicePaymentSettled below), so those are not guarded here.
+		// A configured WooCommerce status alone is no proof of payment: if a merchant maps
+		// both a pre-settlement event (e.g. "Processing") and a settled event to the same
+		// status, that status also occurs on unpaid orders. Statuses mapped from
+		// pre-settlement events are therefore excluded from the paid set, and a persisted
+		// settlement marker (stored when this plugin completes the payment) acts as
+		// additional evidence.
 		$paidStatuses = ['processing', 'completed', 'refunded'];
+		$earlyLifecycleStatuses = [];
+		foreach ([OrderStates::NEW, OrderStates::PROCESSING, OrderStates::EXPIRED_PAID_PARTIAL] as $earlyState) {
+			$mappedStatus = (string) $configuredOrderStates[$earlyState];
+			if ($mappedStatus !== OrderStates::IGNORE) {
+				$earlyLifecycleStatuses[] = str_replace('wc-', '', $mappedStatus);
+			}
+		}
 		foreach ([OrderStates::SETTLED, OrderStates::SETTLED_PAID_OVER, OrderStates::EXPIRED_PAID_LATE] as $paidState) {
 			$mappedStatus = (string) $configuredOrderStates[$paidState];
 			if ($mappedStatus !== OrderStates::IGNORE) {
 				$paidStatuses[] = str_replace('wc-', '', $mappedStatus);
 			}
 		}
-		$paidStatuses = array_values(array_unique($paidStatuses));
+		$paidStatuses = array_values(array_unique(array_diff($paidStatuses, $earlyLifecycleStatuses)));
+		$orderPaymentWasSettled = (string) $order->get_meta('BTCPay_payment_settled') === '1';
 
 		if (
 			in_array($webhookData->type, ['InvoiceReceivedPayment', 'InvoiceProcessing', 'InvoiceExpired', 'InvoiceInvalid'], true) &&
-			$order->has_status($paidStatuses)
+			($order->has_status($paidStatuses) || $orderPaymentWasSettled)
 		) {
 			$note = sprintf(
 				/* translators: %s: BTCPay webhook event type. */
@@ -705,13 +717,17 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				if ($orderStatus === str_replace('wc-', '', $configuredOrderStates[OrderStates::EXPIRED]) ||
 					$orderStatus === str_replace('wc-', '', $configuredOrderStates[OrderStates::EXPIRED_PAID_PARTIAL])
 				) {
-					// Check if also the invoice is now fully paid.
-					$invoiceFullyPaid = GreenfieldApiHelper::invoiceIsFullyPaid($webhookData->invoiceId);
-					if ($invoiceFullyPaid === null) {
-						// The invoice could not be verified (API failure). Treating it as "not
-						// fully paid" would misclassify a paid-late order as failed and mark the
-						// delivery processed. Defer instead and ask BTCPay to redeliver.
-						Logger::debug('Could not verify if invoice is fully paid, deferring event.');
+					// Fetch the invoice directly: the paid amount check and the settlement
+					// check need the same invoice data, and an API failure must defer the
+					// decision (503) instead of misclassifying the order.
+					try {
+						$paidLateInvoice = (new Invoice($this->apiHelper->url, $this->apiHelper->apiKey))
+							->getInvoice($this->apiHelper->storeId, $webhookData->invoiceId);
+						$invoiceFullyPaid = $paidLateInvoice->isSettled();
+					} catch (\Throwable $e) {
+						Logger::debug(
+							'Could not verify paid-late BTCPay invoice ' . $webhookData->invoiceId . ': ' . $e->getMessage()
+						);
 						$order->add_order_note(
 							sprintf(
 								/* translators: %s: BTCPay invoice ID. */
@@ -721,8 +737,31 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 						);
 						wp_die('Could not verify the invoice payment.', '', ['response' => 503]);
 					}
+
+					// The paid amount must cover the current order; a cheaper stale or
+					// superseded invoice must not move the order into a paid status.
+					if (!$this->invoiceAmountMatchesOrder($order, $paidLateInvoice->getData(), $webhookData->invoiceId)) {
+						$order->add_order_note(
+							sprintf(
+								/* translators: %s: BTCPay invoice ID. */
+								__('InvoicePaymentSettled webhook received, but the BTCPay invoice %s does not match the current order total or currency (the order may have been changed after the invoice was created). The order status was not updated. Please check the invoice manually.', 'btcpay-greenfield-for-woocommerce'),
+								$webhookData->invoiceId
+							)
+						);
+						Logger::debug('Paid-late invoice ' . $webhookData->invoiceId . ' does not match the current order total/currency.');
+						return false;
+					}
+
+					// The paid amount is fine: if the payment arrived on a superseded
+					// invoice, make it the order's active invoice again (payment data and
+					// refunds then reference the invoice that actually carries the funds).
+					$this->adoptPaidInvoice($order, $webhookData->invoiceId, $paidLateInvoice->getData());
+
 					if ($invoiceFullyPaid) {
 						Logger::debug('Invoice fully paid.');
+						// Persist the settlement evidence for the paid-order guard.
+						$order->update_meta_data('BTCPay_payment_settled', '1');
+						$order->save();
 						$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::EXPIRED_PAID_LATE]);
 						$order->add_order_note(__('Invoice fully settled after invoice was already expired. Needs manual checking.', 'btcpay-greenfield-for-woocommerce'));
 						//$order->payment_complete();
@@ -818,9 +857,9 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				}
 
 				// Defense-in-depth: the settled invoice must still match the order total and
-				// currency. If the order total was changed after the invoice was created, the
-				// order must not be completed by paying the stale invoice.
-				if (!$this->invoiceAmountMatchesOrder($order, $invoice->getData())) {
+				// currency. If the order total was changed after the invoice was created,
+				// the order must not be completed by paying the stale invoice.
+				if (!$this->invoiceAmountMatchesOrder($order, $invoice->getData(), $webhookData->invoiceId)) {
 					Logger::debug(
 						'Settled invoice ' . $webhookData->invoiceId . ' does not match the current order total/currency, not completing the order.'
 					);
@@ -834,7 +873,15 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 					return false;
 				}
 
+				// If the settlement arrived on a superseded invoice, make it the order's
+				// active invoice again so payment data and refunds reference the invoice
+				// that actually carries the funds, and invalidate the still-payable one.
+				$this->adoptPaidInvoice($order, $webhookData->invoiceId, $invoice->getData());
+
 				$order->payment_complete();
+				// Persist the settlement evidence for the paid-order guard.
+				$order->update_meta_data('BTCPay_payment_settled', '1');
+				$order->save();
 				if ($invoiceIsOverpaid) {
 					$order->add_order_note(__('Invoice payment settled but was overpaid.', 'btcpay-greenfield-for-woocommerce'));
 					$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::SETTLED_PAID_OVER]);
@@ -901,10 +948,23 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				} else {
 					// The invoice must still match the order total and currency: if the order was
 					// changed after the invoice was created, the stale invoice must not be reused.
-					if ( ! $this->invoiceAmountMatchesOrder( $order, $invoice->getData() ) ) {
-						Logger::debug( 'Existing invoice ' . $invoiceId . ' does not match the current order total/currency, invalidating it.' );
-						$order->add_order_note( __( 'The BTCPay invoice amount no longer matches the current order total (the order may have been changed after the invoice was created). The old invoice was invalidated and a new one will be created. Please check the old invoice manually.', 'btcpay-greenfield-for-woocommerce' ) );
-						$this->markInvoiceInvalid( $invoiceId );
+					if ( ! $this->invoiceAmountMatchesOrder( $order, $invoice->getData(), $invoiceId ) ) {
+						Logger::debug( 'Existing invoice ' . $invoiceId . ' does not match the current order, invalidating it.' );
+						if ( ! $this->markInvoiceInvalid( $invoiceId ) ) {
+							$order->add_order_note(
+								sprintf(
+									/* translators: %s: BTCPay invoice ID. */
+									__( 'The BTCPay invoice %s no longer matches the current order total (the order may have been changed after the invoice was created), but it could not be invalidated automatically and is still payable. Please check it manually to avoid double payments.', 'btcpay-greenfield-for-woocommerce' ),
+									$invoiceId
+								)
+							);
+							// Do not create a second payable invoice next to a still-valid one;
+							// abort checkout so the invalidation can be retried.
+							throw new \Exception(
+								__( 'We could not invalidate your previous BTCPay invoice. Please try again or contact us if the problem persists.', 'btcpay-greenfield-for-woocommerce' )
+							);
+						}
+						$order->add_order_note( __( 'The BTCPay invoice amount no longer matches the current order total (the order may have been changed after the invoice was created). The old invoice was invalidated and a new one will be created.', 'btcpay-greenfield-for-woocommerce' ) );
 						return false;
 					}
 
@@ -922,7 +982,13 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 						// Mark existing invoice as invalid.
 						$order = wc_get_order($orderId);
 						$order->add_order_note(__('BTCPay invoice manually set to invalid because customer went back to checkout and changed payment gateway.', 'btcpay-greenfield-for-woocommerce'));
-						$this->markInvoiceInvalid($invoiceId);
+						if (!$this->markInvoiceInvalid($invoiceId)) {
+							// The old invoice is still payable: do not create a second one
+							// next to it, abort checkout so the invalidation can be retried.
+							throw new \Exception(
+								__( 'We could not invalidate your previous BTCPay invoice. Please try again or contact us if the problem persists.', 'btcpay-greenfield-for-woocommerce' )
+							);
+						}
 						return false;
 					}
 					return true;
@@ -944,11 +1010,20 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	}
 
 	/**
-	 * Checks whether a BTCPay invoice's amount and currency still match what the
-	 * order expects: the order total by default, the item quantity for "promotion"
-	 * token types, and SAT orders converted to BTC (as done on invoice creation).
+	 * Checks whether a BTCPay invoice's amount and currency are valid for this order.
+	 *
+	 * The order's current invoice is verified against the snapshot stored at creation
+	 * time (updateOrderMetadata): the settled/checked invoice must exactly match the
+	 * amount and currency that was created for this order, and the order must be
+	 * unchanged since (same total or item quantity). This needs no gateway context in
+	 * the webhook (promotion token types and Sats-Mode are captured in the snapshot)
+	 * and is immune to BTCPay's server-side rounding of the invoice price.
+	 *
+	 * Superseded invoices and orders created before the snapshot existed are verified
+	 * against what the order currently requires: a payment on a replaced invoice may
+	 * only act on the order if it covers the current order total.
 	 */
-	protected function invoiceAmountMatchesOrder( \WC_Order $order, array $invoiceData ): bool {
+	protected function invoiceAmountMatchesOrder( \WC_Order $order, array $invoiceData, string $forInvoiceId ): bool {
 		$invoiceAmount = isset($invoiceData['amount']) && (is_string($invoiceData['amount']) || is_numeric($invoiceData['amount']))
 			? (string) $invoiceData['amount']
 			: '';
@@ -956,41 +1031,151 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 			? strtoupper($invoiceData['currency'])
 			: '';
 
-		if ($invoiceAmount === '' || $invoiceCurrency === '') {
-			// Without amount or currency a match cannot be verified; treat as mismatch.
-			Logger::debug('Invoice data is missing amount or currency, cannot verify it against the order.');
+		// The API client library requires ext-bcmath; without it amounts cannot be
+		// compared safely. Refuse to match rather than falling back to floats
+		// (a float tolerance can accept differences of several Satoshis).
+		if ($invoiceAmount === '' || $invoiceCurrency === '' || !function_exists('bccomp')) {
+			Logger::debug('Invoice amount verification is impossible (missing data or bcmath), refusing to match.');
 			return false;
 		}
 
-		if ($this->getTokenType() === 'promotion') {
-			// Promotion invoices are created with one token per item quantity.
-			$expectedAmount = (string) $this->getOrderTotalItemsQuantity($order);
-			$expectedCurrency = strtoupper((string) ($this->primaryPaymentMethod ?? ''));
-		} elseif ($order->get_currency() === 'SAT') {
-			// Sats-Mode invoices are created as BTC with the total divided by 100000000.
-			$expectedCurrency = 'BTC';
-			$expectedAmount = function_exists('bcdiv')
-				? bcdiv((string) $order->get_total(), '100000000', 8)
-				: (string) round(((float) $order->get_total() / 100000000), 8);
-		} else {
-			$expectedAmount = (string) $order->get_total();
-			$expectedCurrency = strtoupper((string) $order->get_currency());
+		if ($forInvoiceId === (string) $order->get_meta('BTCPay_id')) {
+			$storedAmount = (string) $order->get_meta('BTCPay_invoice_amount');
+			$storedCurrency = (string) $order->get_meta('BTCPay_invoice_currency');
+
+			if ($storedAmount !== '' && $storedCurrency !== '') {
+				if (!hash_equals($storedAmount, $invoiceAmount) || strtoupper($storedCurrency) !== $invoiceCurrency) {
+					Logger::debug('Invoice ' . $forInvoiceId . ' does not match the invoice created for this order.');
+					return false;
+				}
+				if ($this->orderBasisChanged($order)) {
+					Logger::debug('Order ' . $order->get_id() . ' was changed after the invoice was created.');
+					return false;
+				}
+				return true;
+			}
+			// No snapshot (order created before this version): fall through to the
+			// current-order comparison below.
 		}
 
-		$amountsMatch = function_exists('bccomp')
-			? bccomp($invoiceAmount, $expectedAmount, 12) === 0
-			: abs((float) $invoiceAmount - (float) $expectedAmount) < 0.0000001;
+		// Fallback: verify against what the order currently requires.
+		$basis = $this->getInvoiceAmountBasis($order);
+		$amountsMatch = bccomp($basis['amount'], $invoiceAmount, 12) === 0;
 
-		return $amountsMatch && $invoiceCurrency === $expectedCurrency;
+		// Promo token basis currencies cannot always be recomputed in the webhook
+		// context (the event is handled by the default gateway); the amount (item
+		// quantity) is the actual payment basis there.
+		$currenciesMatch = $basis['currency'] === '' || strtoupper($basis['currency']) === $invoiceCurrency;
+
+		return $amountsMatch && $currenciesMatch;
 	}
 
-	public function markInvoiceInvalid($invoiceId): void {
+	/**
+	 * The order-derived amount basis a BTCPay invoice is created for: the order total
+	 * (converted to BTC for Sats-Mode at creation time) or, for "promotion" token
+	 * types, one token per item quantity.
+	 */
+	protected function getInvoiceAmountBasis( \WC_Order $order ): array {
+		if ($this->getTokenType() === 'promotion') {
+			return [
+				'measure' => 'quantity',
+				'amount' => (string) $this->getOrderTotalItemsQuantity($order),
+				'currency' => strtoupper((string) ($this->primaryPaymentMethod ?? '')),
+			];
+		}
+
+		return [
+			'measure' => 'total',
+			'amount' => (string) $order->get_total(),
+			'currency' => $order->get_currency() === 'SAT' ? 'SAT' : strtoupper((string) $order->get_currency()),
+		];
+	}
+
+	/**
+	 * Whether the order's amount basis has changed since the invoice snapshot was
+	 * stored. Uses only order data (total/currency or item quantity) so it works in
+	 * webhook context regardless of which gateway instance handles the event.
+	 */
+	protected function orderBasisChanged( \WC_Order $order ): bool {
+		$snapshot = (string) $order->get_meta('BTCPay_amount_basis');
+		if ($snapshot === '') {
+			// No snapshot stored: cannot confirm the order is unchanged.
+			return true;
+		}
+		$parts = explode(':', $snapshot, 3) + ['', '', ''];
+		[$measure, $value, $currency] = $parts;
+		if ($measure === 'quantity') {
+			return ((string) $this->getOrderTotalItemsQuantity($order)) !== $value;
+		}
+		return (string) $order->get_total() !== $value || strtoupper((string) $order->get_currency()) !== $currency;
+	}
+
+	/**
+	 * If money arrived on a superseded invoice, make that invoice the order's active
+	 * invoice again: payment data and refunds then reference the invoice that actually
+	 * carries the funds, and the still-payable replacement invoice gets invalidated so
+	 * it cannot be paid a second time.
+	 */
+	protected function adoptPaidInvoice( \WC_Order $order, string $invoiceId, array $invoiceData ): void {
+		$currentInvoiceId = (string) $order->get_meta('BTCPay_id');
+		if ($currentInvoiceId === '' || $currentInvoiceId === $invoiceId) {
+			return;
+		}
+
+		Logger::debug('Payment arrived on superseded invoice ' . $invoiceId . ', making it the active order invoice again.');
+		$this->rememberFormerInvoiceId($order, $currentInvoiceId);
+		$order->update_meta_data('BTCPay_id', $invoiceId);
+		$order->update_meta_data('BTCPay_invoice_amount', isset($invoiceData['amount']) && (is_string($invoiceData['amount']) || is_numeric($invoiceData['amount'])) ? (string) $invoiceData['amount'] : '');
+		$order->update_meta_data('BTCPay_invoice_currency', isset($invoiceData['currency']) && is_string($invoiceData['currency']) ? strtoupper($invoiceData['currency']) : '');
+		if (!$this->markInvoiceInvalid($currentInvoiceId)) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: %s: BTCPay invoice ID. */
+					__('Payment was made on a superseded BTCPay invoice. The current invoice %s could not be invalidated automatically and is still payable. Please check it manually to avoid double payments.', 'btcpay-greenfield-for-woocommerce'),
+					$currentInvoiceId
+				)
+			);
+		}
+		$order->save();
+	}
+
+	/**
+	 * Stores a superseded invoice id as an individual BTCPay_former_id meta row so
+	 * webhook deliveries for it can still resolve the order via an exact match
+	 * (works on both legacy order storage and HPOS). The history is bounded.
+	 */
+	protected function rememberFormerInvoiceId( \WC_Order $order, string $invoiceId ): void {
+		$existing = $order->get_meta('BTCPay_former_id');
+		$rows = is_array($existing) ? array_values($existing) : (is_string($existing) && $existing !== '' ? [$existing] : []);
+		if (in_array($invoiceId, $rows, true)) {
+			return;
+		}
+
+		$order->add_meta_data('BTCPay_former_id', $invoiceId, false);
+		// Keep the number of rows bounded; meta CRUD can only delete all rows at
+		// once, so rewrite the tail when the cap is exceeded.
+		if (count($rows) + 1 > 10) {
+			$order->delete_meta_data('BTCPay_former_id');
+			foreach (array_slice(array_merge($rows, [$invoiceId]), -10) as $row) {
+				$order->add_meta_data('BTCPay_former_id', $row, false);
+			}
+		}
+	}
+
+	/**
+	 * Marks a BTCPay invoice as invalid on the server. Returns whether the API call
+	 * succeeded so callers can avoid creating a replacement invoice next to one that
+	 * is still payable.
+	 */
+	public function markInvoiceInvalid($invoiceId): bool {
 		Logger::debug( 'Marking invoice as invalid: ' . $invoiceId);
 		try {
 			$client = new Invoice( $this->apiHelper->url, $this->apiHelper->apiKey );
 			$client->markInvoiceStatus($this->apiHelper->storeId, $invoiceId, 'Invalid');
+			return true;
 		} catch (\Throwable $e) {
 			Logger::debug('Error marking invoice invalid: ' . $e->getMessage());
+			return false;
 		}
 	}
 
@@ -1172,25 +1357,27 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	protected function updateOrderMetadata( int $orderId, \BTCPayServer\Result\Invoice $invoice ) {
 		// Store relevant BTCPay invoice data.
 		$order = wc_get_order($orderId);
+		$invoiceData = $invoice->getData();
 
-		// Remember superseded invoice ids so webhooks for a replaced invoice (e.g. a
-		// payment made on the old invoice after re-checkout) still resolve this order
-		// instead of being dropped as "no order found".
-		$newInvoiceId = $invoice->getData()['id'];
+		// Remember superseded invoice ids as individual rows, so webhooks for a
+		// replaced invoice still resolve this order instead of being dropped.
+		$newInvoiceId = $invoiceData['id'];
 		$previousInvoiceId = $order->get_meta( 'BTCPay_id' );
 		if ($previousInvoiceId && $previousInvoiceId !== $newInvoiceId) {
-			$formerIds = $order->get_meta( 'BTCPay_former_ids' );
-			$formerIds = is_array($formerIds) ? $formerIds : [];
-			if (!in_array($previousInvoiceId, $formerIds, true)) {
-				$formerIds[] = $previousInvoiceId;
-				if (count($formerIds) > 10) {
-					$formerIds = array_slice($formerIds, -10);
-				}
-				$order->update_meta_data( 'BTCPay_former_ids', $formerIds );
-			}
+			$this->rememberFormerInvoiceId( $order, $previousInvoiceId );
 		}
 
-		$order->update_meta_data( 'BTCPay_redirect', $invoice->getData()['checkoutLink'] );
+		// Snapshot the created invoice's amount/currency and the order's amount basis
+		// (total/currency or item quantity). Later webhook verification compares
+		// against this snapshot, which is independent of the gateway instance handling
+		// the webhook (promotion token types, Sats-Mode) and immune to BTCPay's
+		// server-side rounding of the invoice price.
+		$order->update_meta_data( 'BTCPay_invoice_amount', isset($invoiceData['amount']) && (is_string($invoiceData['amount']) || is_numeric($invoiceData['amount'])) ? (string) $invoiceData['amount'] : '' );
+		$order->update_meta_data( 'BTCPay_invoice_currency', isset($invoiceData['currency']) && is_string($invoiceData['currency']) ? strtoupper($invoiceData['currency']) : '' );
+		$basis = $this->getInvoiceAmountBasis( $order );
+		$order->update_meta_data( 'BTCPay_amount_basis', $basis['measure'] . ':' . $basis['amount'] . ':' . $basis['currency'] );
+
+		$order->update_meta_data( 'BTCPay_redirect', $invoiceData['checkoutLink'] );
 		$order->update_meta_data( 'BTCPay_id', $newInvoiceId );
 		$order->save();
 	}
