@@ -12,6 +12,7 @@ namespace {
 	// Exercise the real plugin and API client classes with in-memory WordPress and HTTP boundaries.
 	class WebhookTestState {
 		public static array $options = [];
+		public static ?bool $isAdmin = null;
 		public static array $notices = [];
 		public static array $errors = [];
 		public static array $logs = [];
@@ -46,6 +47,19 @@ namespace {
 	}
 	function sanitize_text_field($value) { return is_string($value) ? trim(preg_replace('/%[a-f0-9]{2}/i', '', strip_tags($value))) : ''; }
 	function esc_url_raw($value) { return $value; }
+
+	// Capability stub: tests can set WebhookTestState::$isAdmin to simulate
+	// administrators vs. shop managers (manage_woocommerce). When unset (e.g. the
+	// api-setup tests), fall back to granting only manage_options.
+	if (!function_exists('current_user_can')) {
+		function current_user_can($capability) {
+			$isAdmin = \WebhookTestState::$isAdmin ?? null;
+			if ($isAdmin !== null) {
+				return $isAdmin;
+			}
+			return $capability === 'manage_options';
+		}
+	}
 	function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
 	function __($value, ...$args) { return $value; }
 	function _x($value, ...$args) { return $value; }

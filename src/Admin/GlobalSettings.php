@@ -117,23 +117,15 @@ class GlobalSettings extends \WC_Settings_Page {
 			$whStatus = '<p class="btcpay-connection-success">' . _x('Webhook setup manually with webhook secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce') . ' ID: ' . esc_html($whId) . '</p>';
 		}
 
-		return [
-			// Section connection.
-			'title_connection' => [
-				'title' => esc_html_x(
-					'Connection settings',
-					'global_settings',
-					'btcpay-greenfield-for-woocommerce'
-				),
-				'type' => 'title',
-				'desc' => sprintf(
-					/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
-					_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
-					BTCPAYSERVER_VERSION,
-					PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
-				),
-				'id' => 'btcpay_gf_connection'
-			],
+		// Connection credentials (URL, API key, store ID, webhook secret) are
+		// administrator-only, matching the setup wizard's AJAX endpoint which requires
+		// manage_options. Users with only manage_woocommerce (e.g. Shop Managers) must not
+		// be able to read or replace the connection settings: the API key and webhook
+		// secret are rendered into the form HTML and whoever holds them can redirect
+		// customer payments to another BTCPay Server.
+		$canManageConnection = current_user_can('manage_options');
+
+		$connectionFields = [
 			'url' => [
 				'title' => esc_html_x(
 					'BTCPay Server URL',
@@ -156,7 +148,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				'title'       => esc_html_x( 'Setup status', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type'  => 'custom_markup',
 				'markup'  => $setupStatus,
-				'id'    => 'btcpay_gf_status'
+				'id' => 'btcpay_gf_status'
 			],
 			'connection_details' => [
 				'title' => __( 'Advanced settings', 'btcpay-greenfield-for-woocommerce' ),
@@ -196,6 +188,39 @@ class GlobalSettings extends \WC_Settings_Page {
 				'markup'  => $whStatus,
 				'id'    => 'btcpay_gf_whstatus'
 			],
+		];
+
+		if (!$canManageConnection) {
+			$connectionFields = [
+				'status' => $connectionFields['status'],
+				'connection_admin_only' => [
+					'title' => __( 'Connection settings', 'btcpay-greenfield-for-woocommerce' ),
+					'type' => 'custom_markup',
+					'markup' => '<p class="description">' . _x( 'Only administrators can view or change the BTCPay Server connection settings. Please contact a store administrator if the connection needs to be set up or changed.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ) . '</p>',
+					'id' => 'btcpay_gf_connection_admin_only'
+				],
+				'whstatus' => $connectionFields['whstatus'],
+			];
+		}
+
+		return [
+			// Section connection.
+			'title_connection' => [
+				'title' => esc_html_x(
+					'Connection settings',
+					'global_settings',
+					'btcpay-greenfield-for-woocommerce'
+				),
+				'type' => 'title',
+				'desc' => sprintf(
+					/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
+					_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+					BTCPAYSERVER_VERSION,
+					PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
+				),
+				'id' => 'btcpay_gf_connection'
+			],
+			...$connectionFields,
 			'sectionend_connection' => [
 				'type' => 'sectionend',
 				'id' => 'btcpay_gf_connection',
@@ -294,9 +319,31 @@ class GlobalSettings extends \WC_Settings_Page {
 	 * On saving the settings form make sure to check if the API key works and register a webhook if needed.
 	 */
 	public function save() {
-		// If we have url, storeID and apiKey we want to check if the api key works and register a webhook.
+		// If we have url, storeID and apiKey we want to check if the api key works and register a webhook if needed.
 		Logger::debug('Saving GlobalSettings.');
-		if ( $this->hasNeededApiCredentials() ) {
+
+		// The connection credentials (URL, API key, store ID, webhook secret) are
+		// administrator-only, matching the setup wizard's manage_options check. Users
+		// with only manage_woocommerce may save the general settings, but any connection
+		// fields in the posted data are pinned to their stored values so a crafted or
+		// stale form submission cannot read, replace or disconnect the connection.
+		$canManageConnection = current_user_can('manage_options');
+
+		if (!$canManageConnection) {
+			foreach (['btcpay_gf_url', 'btcpay_gf_api_key', 'btcpay_gf_store_id'] as $connectionField) {
+				$storedValue = get_option($connectionField, null);
+				if ($storedValue !== null && $storedValue !== false) {
+					$_POST[$connectionField] = $storedValue;
+				} else {
+					unset($_POST[$connectionField]);
+				}
+			}
+			// Never accept a webhook secret change from a non-admin save.
+			unset($_POST['btcpay_gf_whsecret']);
+			Logger::debug('Connection settings changes ignored because the user cannot manage BTCPay connection options.');
+		}
+
+		if ( $canManageConnection && $this->hasNeededApiCredentials() ) {
 			// Check if api key works for this store.
 			$apiUrl  = esc_url_raw( wp_unslash( $_POST['btcpay_gf_url'] ) );
 			$apiKey  = sanitize_text_field( wp_unslash( $_POST['btcpay_gf_api_key'] ) );
@@ -390,10 +437,13 @@ class GlobalSettings extends \WC_Settings_Page {
 				return;
 			}
 
-		} else {
+		} elseif ( $canManageConnection ) {
 			$messageNotConnecting = 'Did not try to connect to BTCPay Server API because one of the required information was missing: URL, key or storeID';
 			Notice::addNotice('warning', $messageNotConnecting);
 			Logger::debug($messageNotConnecting);
+		} else {
+			// Non-admin saves keep the stored connection as-is; the general settings
+			// below still persist normally.
 		}
 
 		// If Sats-Mode enabled but bcmath missing show notice and delete the setting.

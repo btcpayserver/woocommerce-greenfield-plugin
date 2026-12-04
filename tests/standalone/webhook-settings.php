@@ -21,6 +21,7 @@ function check($expected, $actual, string $message): void {
 }
 
 function fixture(): GlobalSettings {
+	WebhookTestState::$isAdmin = true;
 	WebhookTestState::$options = [
 		'btcpay_gf_url' => 'https://btcpay.example',
 		'btcpay_gf_api_key' => 'test-key',
@@ -318,6 +319,53 @@ $tests['invalid secrets and signatures never authenticate'] = static function ()
 $tests['webhook updates cannot send a placeholder secret'] = static function () {
 	check(null, GreenfieldApiWebhook::updateWebhook('old-hook', CALLBACK_URL, 'manual', true, true, null), 'Reject placeholder before sending an update');
 	checkRequests([]);
+};
+
+// MEDIUM-02: shop managers (manage_woocommerce without manage_options) must not be
+// able to read or replace the connection credentials.
+$tests['shop managers do not see connection fields or secrets'] = static function ($settings) {
+	WebhookTestState::$isAdmin = false;
+	$fields = $settings->getGlobalSettings();
+	check(false, isset($fields['url']), 'URL field hidden from shop managers');
+	check(false, isset($fields['wizard']), 'Setup wizard hidden from shop managers');
+	check(false, isset($fields['api_key']), 'API key field hidden from shop managers');
+	check(false, isset($fields['store_id']), 'Store ID field hidden from shop managers');
+	check(false, isset($fields['whsecret']), 'Webhook secret field hidden from shop managers');
+	check(true, isset($fields['connection_admin_only']), 'Admin-only notice is shown');
+	check(true, isset($fields['status']), 'Connection status remains visible');
+	$rendered = json_encode($fields);
+	check(false, str_contains($rendered, OLD_SECRET), 'Webhook secret not rendered for shop managers');
+	check(false, str_contains($rendered, 'test-key'), 'API key not rendered for shop managers');
+
+	// A crafted POST with connection values must not change the stored credentials.
+	$before = WebhookTestState::$options;
+	$_POST['btcpay_gf_url'] = 'https://evil.example';
+	$_POST['btcpay_gf_api_key'] = 'attacker-key';
+	$_POST['btcpay_gf_store_id'] = 'attacker-store';
+	$_POST['btcpay_gf_whsecret'] = NEW_SECRET;
+	$settings->save();
+	check($before, WebhookTestState::$options, 'Crafted connection values are not stored by a shop manager');
+	checkRequests([]);
+	check(1, WebhookTestState::$saves, 'General settings still save for a shop manager');
+};
+$tests['shop manager save keeps the stored connection intact'] = static function ($settings) {
+	WebhookTestState::$isAdmin = false;
+	$before = WebhookTestState::$options;
+	// No connection fields in the POST at all (they are not rendered for shop managers).
+	$requestCount = count(CurlClient::$requests);
+	$settings->save();
+	check($before, WebhookTestState::$options, 'Stored connection is not cleared by a shop manager save');
+	check($requestCount, count(CurlClient::$requests), 'Shop manager save does not contact the API');
+	checkRequests([]);
+	check(1, WebhookTestState::$saves, 'General settings still save for a shop manager');
+};
+$tests['administrators still see the full connection settings'] = static function ($settings) {
+	WebhookTestState::$isAdmin = true;
+	$fields = $settings->getGlobalSettings();
+	check(true, isset($fields['url']), 'URL field visible to administrators');
+	check(OLD_SECRET, $fields['whsecret']['value'], 'Canonical secret prefill for administrators');
+	check(true, isset($fields['api_key']), 'API key field visible to administrators');
+	check(true, isset($fields['store_id']), 'Store ID field visible to administrators');
 };
 
 $failures = 0;
