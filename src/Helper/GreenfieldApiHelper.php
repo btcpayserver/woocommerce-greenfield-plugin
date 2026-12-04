@@ -234,6 +234,27 @@ class GreenfieldApiHelper {
 
 
 
+	/**
+	 * Checks if a given invoice id has status of fully paid (settled) or paid late.
+	 *
+	 * @deprecated Kept for backward compatibility with code using this public helper.
+	 *             Payment-critical decisions should fetch the invoice themselves and
+	 *             distinguish API failures from a genuinely unpaid invoice.
+	 */
+	public static function invoiceIsFullyPaid(string $invoiceId): bool {
+		if ($config = self::getConfig()) {
+			$client = new Invoice($config['url'], $config['api_key']);
+			try {
+				$invoice = $client->getInvoice($config['store_id'], $invoiceId);
+				return $invoice->isSettled();
+			} catch (\Throwable $e) {
+				Logger::debug('Exception while checking if invoice settled '. $invoiceId . ': ' . $e->getMessage());
+			}
+		}
+
+		return false;
+	}
+
 	public function apiKeyHasRefundPermission(): bool {
 		if ($this->configured) {
 			$client = new ApiKey($this->url, $this->apiKey);

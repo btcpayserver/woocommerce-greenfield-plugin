@@ -752,12 +752,12 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 						return false;
 					}
 
-					// The paid amount is fine: if the payment arrived on a superseded
-					// invoice, make it the order's active invoice again (payment data and
-					// refunds then reference the invoice that actually carries the funds).
-					$this->adoptPaidInvoice($order, $webhookData->invoiceId, $paidLateInvoice->getData());
-
 					if ($invoiceFullyPaid) {
+						// Only a full settlement may change the invoice reference. A partial
+						// payment on a superseded invoice must not invalidate the current
+						// replacement invoice (it can still receive the remaining amount).
+						$this->adoptPaidInvoice($order, $webhookData->invoiceId, $paidLateInvoice->getData());
+
 						Logger::debug('Invoice fully paid.');
 						// Persist the settlement evidence for the paid-order guard.
 						$order->update_meta_data('BTCPay_payment_settled', '1');
@@ -1076,19 +1076,55 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	 * types, one token per item quantity.
 	 */
 	protected function getInvoiceAmountBasis( \WC_Order $order ): array {
-		if ($this->getTokenType() === 'promotion') {
+		// Resolve the gateway that created the invoice (the customer's payment method),
+		// not just the gateway handling the webhook. This preserves the promotion token
+		// behavior for older orders that do not have a creation snapshot.
+		$orderGateway = $this->getOrderGateway($order);
+		if ($orderGateway->getTokenType() === 'promotion') {
 			return [
 				'measure' => 'quantity',
-				'amount' => (string) $this->getOrderTotalItemsQuantity($order),
-				'currency' => strtoupper((string) ($this->primaryPaymentMethod ?? '')),
+				'amount' => (string) $orderGateway->getOrderTotalItemsQuantity($order),
+				'currency' => strtoupper((string) ($orderGateway->primaryPaymentMethod ?? '')),
+			];
+		}
+
+		if ($order->get_currency() === 'SAT') {
+			return [
+				'measure' => 'total',
+				// Sats-Mode invoices are created as BTC with the total divided by
+				// 100000000; using the same conversion also for the fallback keeps
+				// verification consistent with createInvoice().
+				'amount' => bcdiv((string) $order->get_total(), '100000000', 8),
+				'currency' => 'BTC',
 			];
 		}
 
 		return [
 			'measure' => 'total',
 			'amount' => (string) $order->get_total(),
-			'currency' => $order->get_currency() === 'SAT' ? 'SAT' : strtoupper((string) $order->get_currency()),
+			'currency' => strtoupper((string) $order->get_currency()),
 		];
+	}
+
+	/**
+	 * Returns the gateway instance used by an order, falling back to the current
+	 * instance when gateways cannot be resolved in lightweight test contexts.
+	 */
+	protected function getOrderGateway( \WC_Order $order ): AbstractGateway {
+		$paymentMethod = (string) $order->get_payment_method();
+		if ($paymentMethod !== '' && function_exists('WC')) {
+			try {
+				$gateways = WC()->payment_gateways->payment_gateways();
+				$orderGateway = $gateways[$paymentMethod] ?? null;
+				if ($orderGateway instanceof AbstractGateway) {
+					return $orderGateway;
+				}
+			} catch (\Throwable $e) {
+				Logger::debug('Could not resolve gateway from order payment method: ' . $e->getMessage());
+			}
+		}
+
+		return $this;
 	}
 
 	/**
@@ -1107,7 +1143,8 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 		if ($measure === 'quantity') {
 			return ((string) $this->getOrderTotalItemsQuantity($order)) !== $value;
 		}
-		return (string) $order->get_total() !== $value || strtoupper((string) $order->get_currency()) !== $currency;
+		$basis = $this->getInvoiceAmountBasis($order);
+		return $basis['amount'] !== $value || $basis['currency'] !== $currency;
 	}
 
 	/**
@@ -1145,8 +1182,21 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	 * (works on both legacy order storage and HPOS). The history is bounded.
 	 */
 	protected function rememberFormerInvoiceId( \WC_Order $order, string $invoiceId ): void {
-		$existing = $order->get_meta('BTCPay_former_id');
-		$rows = is_array($existing) ? array_values($existing) : (is_string($existing) && $existing !== '' ? [$existing] : []);
+		// get_meta() returns only the first row by default; ask for all rows to
+		// deduplicate and cap the actual history.
+		$existing = $order->get_meta('BTCPay_former_id', false);
+		$rows = [];
+		foreach ((array) $existing as $row) {
+			// On legacy storage and HPOS the non-single form contains
+			// WC_Meta_Data objects; unwrap values without mixing objects
+			// into the strict string comparison below.
+			if (is_object($row) && isset($row->value)) {
+				$row = $row->value;
+			}
+			if (is_string($row) && $row !== '') {
+				$rows[] = $row;
+			}
+		}
 		if (in_array($invoiceId, $rows, true)) {
 			return;
 		}

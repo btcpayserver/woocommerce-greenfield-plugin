@@ -66,8 +66,14 @@ namespace {
 	function esc_html_x($value, ...$args) { return $value; }
 	function esc_attr_x($value, ...$args) { return $value; }
 	function site_url() { return 'https://shop.example'; }
+	class BtcpayTestPaymentGateways {
+		public static array $gateways = [];
+		public function payment_gateways() { return self::$gateways; }
+	}
 	function WC() {
 		return new class {
+			public $payment_gateways;
+			public function __construct() { $this->payment_gateways = new \BtcpayTestPaymentGateways(); }
 			public function api_request_url($name) { return 'https://shop.example/wc-api/' . $name . '/'; }
 		};
 	}
