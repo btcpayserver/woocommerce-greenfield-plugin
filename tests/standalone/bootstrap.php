@@ -12,6 +12,7 @@ namespace {
 	// Exercise the real plugin and API client classes with in-memory WordPress and HTTP boundaries.
 	class WebhookTestState {
 		public static array $options = [];
+		public static ?bool $isAdmin = null;
 		public static array $notices = [];
 		public static array $errors = [];
 		public static array $logs = [];
@@ -46,14 +47,33 @@ namespace {
 	}
 	function sanitize_text_field($value) { return is_string($value) ? trim(preg_replace('/%[a-f0-9]{2}/i', '', strip_tags($value))) : ''; }
 	function esc_url_raw($value) { return $value; }
+
+	// Capability stub: tests can set WebhookTestState::$isAdmin to simulate
+	// administrators vs. shop managers (manage_woocommerce). When unset (e.g. the
+	// api-setup tests), fall back to granting only manage_options.
+	if (!function_exists('current_user_can')) {
+		function current_user_can($capability) {
+			$isAdmin = \WebhookTestState::$isAdmin ?? null;
+			if ($isAdmin !== null) {
+				return $isAdmin;
+			}
+			return $capability === 'manage_options';
+		}
+	}
 	function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
 	function __($value, ...$args) { return $value; }
 	function _x($value, ...$args) { return $value; }
 	function esc_html_x($value, ...$args) { return $value; }
 	function esc_attr_x($value, ...$args) { return $value; }
 	function site_url() { return 'https://shop.example'; }
+	class BtcpayTestPaymentGateways {
+		public static array $gateways = [];
+		public function payment_gateways() { return self::$gateways; }
+	}
 	function WC() {
 		return new class {
+			public $payment_gateways;
+			public function __construct() { $this->payment_gateways = new \BtcpayTestPaymentGateways(); }
 			public function api_request_url($name) { return 'https://shop.example/wc-api/' . $name . '/'; }
 		};
 	}
@@ -108,6 +128,8 @@ namespace BTCPayServer\Http {
 		public static ?array $invoiceData = null;
 		public static int $invoiceStatus = 200;
 		public static bool $invoiceTimeout = false;
+		public static int $markInvalidStatus = 200;
+		public static bool $markInvalidTimeout = false;
 
 		public function request(string $method, string $url, array $headers = [], string $body = ''): ResponseInterface {
 			self::$requests[] = ['method' => $method, 'url' => $url, 'body' => $body];
@@ -142,6 +164,12 @@ namespace BTCPayServer\Http {
 				}
 				$status = self::$invoiceStatus;
 				$data = self::$invoiceData;
+			} elseif ($method === 'POST' && preg_match('~/invoices/[^/]+/status$~', $url)) {
+				if (self::$markInvalidTimeout) {
+					throw new \RuntimeException('Simulated connection timeout.');
+				}
+				$status = self::$markInvalidStatus;
+				$data = [];
 			} elseif ($method !== 'GET' || !str_ends_with($url, '/payment-methods')) {
 				self::$unexpectedRequests[] = [$method, $url];
 				throw new \LogicException('Unexpected HTTP request.');
