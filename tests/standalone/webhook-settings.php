@@ -368,10 +368,31 @@ $tests['blank password fields preserve credentials and automatic webhook'] = sta
 $tests['explicit checkbox rotates an automatic webhook'] = static function ($settings) {
 	$_POST['btcpay_gf_whsecret'] = '';
 	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
-	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	$settings->save();
 	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Rotation produces a new secret');
 	checkRequests(['POST', 'DELETE']);
+};
+
+// Review: changing the BTCPay connection must not carry a manual webhook secret
+// over to the new server/store, where it would silently stop working.
+$tests['connection change with a manual webhook requires a new secret'] = static function ($settings) {
+	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
+	$before = WebhookTestState::$options;
+	$_POST['btcpay_gf_url'] = 'https://other.example';
+	$_POST['btcpay_gf_whsecret'] = '';
+	unset($_POST['btcpay_gf_regenerate_webhook']);
+	$settings->save();
+	checkPreserved($before);
+	checkRequests([]);
+};
+$tests['connection change keeps a manual webhook when a new secret is entered'] = static function ($settings) {
+	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
+	$_POST['btcpay_gf_url'] = 'https://other.example';
+	$_POST['btcpay_gf_whsecret'] = NEW_SECRET;
+	$settings->save();
+	check(['id' => 'manual', 'secret' => NEW_SECRET, 'url' => 'manual'], get_option('btcpay_gf_webhook'), 'New manual secret is stored with the new connection');
+	check(1, WebhookTestState::$saves, 'Connection and manual webhook save together');
+	checkRequests([]);
 };
 
 $tests['shop managers do not see connection fields or secrets'] = static function ($settings) {
