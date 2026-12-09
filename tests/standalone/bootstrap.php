@@ -130,8 +130,13 @@ namespace BTCPayServer\Http {
 		public static bool $invoiceTimeout = false;
 		public static int $markInvalidStatus = 200;
 		public static bool $markInvalidTimeout = false;
+		public static ?array $createdInvoiceData = null;
+		public static ?\Closure $midRequestHook = null;
 
 		public function request(string $method, string $url, array $headers = [], string $body = ''): ResponseInterface {
+			if (self::$midRequestHook !== null) {
+				(self::$midRequestHook)();
+			}
 			self::$requests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
 			$status = 200;
 			$data = [];
@@ -170,6 +175,8 @@ namespace BTCPayServer\Http {
 				}
 				$status = self::$markInvalidStatus;
 				$data = [];
+			} elseif ($method === 'POST' && str_ends_with($url, '/invoices')) {
+				$data = self::$createdInvoiceData ?? [];
 			} elseif ($method !== 'GET' || !str_ends_with($url, '/payment-methods')) {
 				self::$unexpectedRequests[] = [$method, $url];
 				throw new \LogicException('Unexpected HTTP request.');
