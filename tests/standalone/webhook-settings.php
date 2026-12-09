@@ -144,6 +144,7 @@ $tests['lookup timeout preserves automatic setup'] = static function ($settings)
 };
 $tests['clearing a secret rotates then deletes the old webhook'] = static function ($settings) {
 	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	$settings->save();
 	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Rotated webhook');
 	checkRequests(['POST', 'DELETE']);
@@ -152,23 +153,30 @@ $tests['clearing a secret rotates then deletes the old webhook'] = static functi
 $tests['rotation failure retains the working webhook'] = static function ($settings) {
 	$before = WebhookTestState::$options;
 	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	CurlClient::$createStatus = 500;
 	$settings->save();
 	checkPreserved($before);
 	checkRequests(['POST']);
 };
-$tests['rotation followed by a normal save keeps the new webhook'] = static function ($settings) {
+$tests['a normal save after rotation keeps the new webhook'] = static function ($settings) {
 	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	$settings->save();
-	$_POST['btcpay_gf_whsecret'] = $settings->getGlobalSettings()['whsecret']['value'];
+	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Rotated webhook');
+	// Masked field: a plain save afterwards must not rotate again. The mock now
+	// knows the rotated webhook remotely, as it would in reality.
+	$_POST['btcpay_gf_whsecret'] = '';
+	unset($_POST['btcpay_gf_regenerate_webhook']);
 	CurlClient::$remoteWebhook = CurlClient::$createdWebhook;
 	$settings->save();
-	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Keep the rotated automatic webhook');
+	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Normal save keeps the rotated automatic webhook');
 	checkRequests(['POST', 'DELETE', 'GET']);
 };
 $tests['clearing a manual secret returns to automatic setup'] = static function ($settings) {
 	WebhookTestState::$options['btcpay_gf_webhook']['id'] = 'manual';
 	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	$settings->save();
 	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Replace manual setup with a real automatic webhook');
 	checkRequests(['POST']);
@@ -177,6 +185,7 @@ foreach (['', 'manual', ' Manual ', '   ', null, [], 123] as $index => $invalidS
 	$tests['invalid generated secret ' . $index . ' is discarded'] = static function ($settings) use ($invalidSecret) {
 		$before = WebhookTestState::$options;
 		$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 		CurlClient::$createdWebhook['secret'] = $invalidSecret;
 		$settings->save();
 		checkPreserved($before);
@@ -187,6 +196,7 @@ foreach (['', 'manual', ' Manual ', '   ', null, [], 123] as $index => $invalidS
 $tests['failed local persistence removes only the new webhook'] = static function ($settings) {
 	$before = WebhookTestState::$options;
 	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 	WebhookTestState::$failOptionWrite = true;
 	$settings->save();
 	checkPreserved($before);
@@ -200,6 +210,7 @@ foreach (['btcpay_gf_url' => 'https://other.example', 'btcpay_gf_store_id' => 's
 			CurlClient::$apiKeyData = ['permissions' => array_map(static fn($p) => $p . ':' . $value, GreenfieldApiAuthorization::REQUIRED_PERMISSIONS)];
 		}
 		$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
 		$settings->save();
 		check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Webhook for new connection');
 		checkRequests(['POST']);
@@ -287,9 +298,9 @@ $tests['first automatic setup creates a webhook'] = static function ($settings) 
 $tests['field uses canonical secret instead of a stale separate option'] = static function ($settings) {
 	WebhookTestState::$options['btcpay_gf_whsecret'] = 'stale-value';
 	$fields = $settings->getGlobalSettings();
-	check('password', $fields['api_key']['type'], 'API key masking');
-	check('password', $fields['whsecret']['type'], 'Secret masking');
-	check(OLD_SECRET, $fields['whsecret']['value'], 'Canonical secret');
+	check('password', $fields['api_key']['type'], 'API key stays a password field');
+	check('password', $fields['whsecret']['type'], 'Secret stays a password field');
+	check(OLD_SECRET, $fields['whsecret']['value'], 'Canonical secret prefilled');
 	check(false, $fields['whsecret']['is_option'], 'Prevent separate option persistence');
 };
 $tests['invalid stored placeholder is not shown as configured'] = static function ($settings) {
@@ -323,6 +334,46 @@ $tests['webhook updates cannot send a placeholder secret'] = static function () 
 
 // MEDIUM-02: shop managers (manage_woocommerce without manage_options) must not be
 // able to read or replace the connection credentials.
+// LOW-10: server capability checks must use the credentials being saved,
+// not the previously stored connection.
+$tests['server info checks the submitted connection'] = static function ($settings) {
+	$_POST['btcpay_gf_url'] = 'https://new.example';
+	$_POST['btcpay_gf_api_key'] = 'new-key';
+	$settings->save();
+	$infoRequests = array_values(array_filter(CurlClient::$requests, static fn($request) => str_ends_with($request['url'], '/server/info')));
+	check(1, count($infoRequests), 'Server info gets checked');
+	check('https://new.example/api/v1/server/info', $infoRequests[0]['url'], 'Capability check uses the new server');
+	check('token new-key', $infoRequests[0]['headers']['Authorization'] ?? '', 'Capability check uses the submitted API key');
+};
+
+// Owner preference: password fields are prefilled with the stored values (dots).
+// The page is admin-only (MEDIUM-02 capability gate), empty fields mean "keep
+// the stored credential"; normal saves preserve an automatic webhook.
+$tests['admin password fields are prefilled with stored secrets'] = static function ($settings) {
+	$fields = $settings->getGlobalSettings();
+	check(OLD_SECRET, $fields['whsecret']['value'], 'Webhook secret prefilled as password dots');
+	check(true, !isset($fields['api_key']['value']), 'API key value comes from the stored option at render time');
+	check(true, isset($fields['regenerate_webhook']), 'Webhook rotation remains explicit and available');
+};
+$tests['blank password fields preserve credentials and automatic webhook'] = static function ($settings) {
+	$before = WebhookTestState::$options;
+	$_POST['btcpay_gf_api_key'] = '';
+	$_POST['btcpay_gf_whsecret'] = '';
+	$settings->save();
+	check($before['btcpay_gf_api_key'], get_option('btcpay_gf_api_key'), 'Blank key keeps stored API key');
+	check($before['btcpay_gf_webhook'], get_option('btcpay_gf_webhook'), 'Blank secret keeps stored automatic webhook');
+	checkRequests(['GET']);
+	check(1, WebhookTestState::$saves, 'Other settings save normally');
+};
+$tests['explicit checkbox rotates an automatic webhook'] = static function ($settings) {
+	$_POST['btcpay_gf_whsecret'] = '';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
+	$settings->save();
+	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Rotation produces a new secret');
+	checkRequests(['POST', 'DELETE']);
+};
+
 $tests['shop managers do not see connection fields or secrets'] = static function ($settings) {
 	WebhookTestState::$isAdmin = false;
 	$fields = $settings->getGlobalSettings();
@@ -363,6 +414,7 @@ $tests['administrators still see the full connection settings'] = static functio
 	WebhookTestState::$isAdmin = true;
 	$fields = $settings->getGlobalSettings();
 	check(true, isset($fields['url']), 'URL field visible to administrators');
+	check(true, isset($fields['whsecret']), 'Webhook secret field visible to administrators');
 	check(OLD_SECRET, $fields['whsecret']['value'], 'Canonical secret prefill for administrators');
 	check(true, isset($fields['api_key']), 'API key field visible to administrators');
 	check(true, isset($fields['store_id']), 'Store ID field visible to administrators');

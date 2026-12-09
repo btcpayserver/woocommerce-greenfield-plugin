@@ -160,8 +160,9 @@ class GlobalSettings extends \WC_Settings_Page {
 			'api_key' => [
 				'title'       => esc_html_x( 'BTCPay API Key', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type'        => 'password',
-				'desc' => _x( 'Your BTCPay API Key. If you do not have any yet use the setup wizard above.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'desc' => _x( 'Your BTCPay API Key. Leave blank to keep the stored key. If you do not have one yet, use the setup wizard above.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'default'     => '',
+				'custom_attributes' => ['autocomplete' => 'new-password'],
 				'id' => 'btcpay_gf_api_key'
 			],
 			'store_id' => [
@@ -174,13 +175,22 @@ class GlobalSettings extends \WC_Settings_Page {
 			'whsecret' => [
 				'title' => esc_html_x( 'Webhook secret (optional)', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type' => 'password',
-				'desc' => _x( 'Leave the existing secret unchanged to keep the current webhook. Clear it to create a new webhook automatically on save. For manual setup, copy the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'desc' => _x( 'Leave blank to keep the current webhook secret. For manual setup, enter the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'desc_tip' => _x( 'The BTCPay webhook endpoint can be reached here: ' . site_url() . '/wc-api/btcpaygf_default/', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'default' => '',
 				'value' => $storedWebhookSecret,
 				'is_option' => false,
 				'custom_attributes' => ['autocomplete' => 'new-password'],
 				'id' => 'btcpay_gf_whsecret'
+			],
+			'regenerate_webhook' => [
+				'title' => esc_html_x( 'Rotate webhook secret', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'type' => 'checkbox',
+				'desc' => _x( 'On save, register a new webhook on BTCPay Server and replace the stored secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'default' => 'no',
+				'value' => 'no',
+				'is_option' => false,
+				'id' => 'btcpay_gf_regenerate_webhook'
 			],
 			'whstatus' => [
 				'title'       => esc_html_x( 'Webhook status', 'global_settings','btcpay-greenfield-for-woocommerce' ),
@@ -345,6 +355,13 @@ class GlobalSettings extends \WC_Settings_Page {
 			// Never accept a webhook secret change from a non-admin save.
 			unset($_POST['btcpay_gf_whsecret']);
 			Logger::debug('Connection settings changes ignored because the user cannot manage BTCPay connection options.');
+		} elseif (
+			array_key_exists('btcpay_gf_api_key', $_POST) &&
+			sanitize_text_field(wp_unslash($_POST['btcpay_gf_api_key'])) === ''
+		) {
+			// The password field is empty by design; keep the stored key unless a
+			// replacement was explicitly entered.
+			$_POST['btcpay_gf_api_key'] = get_option('btcpay_gf_api_key', '');
 		}
 
 		if ( $canManageConnection && $this->hasNeededApiCredentials() ) {
@@ -382,7 +399,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				}
 
 				// Check server info and sync status.
-				if ($serverInfo = GreenfieldApiHelper::getServerInfo()) {
+				if ($serverInfo = GreenfieldApiHelper::getServerInfo($apiUrl, $apiKey)) {
 					Logger::debug( 'Serverinfo: ' . print_r( $serverInfo, true ), true );
 
 					// Show/log notice if the node is not fully synced yet and no invoice creation is possible.
@@ -476,6 +493,16 @@ class GlobalSettings extends \WC_Settings_Page {
 			: '';
 		$webhookSecretWasSubmitted = array_key_exists('btcpay_gf_whsecret', $_POST);
 		$submittedSecret = $webhookSecretWasSubmitted ? wp_unslash($_POST['btcpay_gf_whsecret']) : $storedWebhookSecret;
+		$rotateWebhook = false;
+		if (isset($_POST['btcpay_gf_regenerate_webhook'])) {
+			$rotateWebhook = sanitize_text_field(wp_unslash($_POST['btcpay_gf_regenerate_webhook'])) === 'yes';
+		}
+		// A blank password field means "keep", including for a manual setup. Rotation
+		// is a separate, deliberate action so merely saving other settings cannot
+		// replace a working signing secret.
+		if ($submittedSecret === '' && !$rotateWebhook) {
+			$submittedSecret = $storedWebhookSecret;
+		}
 
 		// Signing secrets are opaque: sanitizing or trimming them changes the signature.
 		if (!is_string($submittedSecret) || ($submittedSecret !== '' && !GreenfieldApiWebhook::isUsableSecret($submittedSecret))) {
@@ -490,8 +517,8 @@ class GlobalSettings extends \WC_Settings_Page {
 			return false;
 		}
 
-		$regenerateWebhook = $webhookSecretWasSubmitted && $submittedSecret === '' && !empty($storedWebhook['id']);
-		$manualWhSecret = ($storedWebhook['id'] ?? '') === 'manual' ? $submittedSecret : null;
+		$regenerateWebhook = $rotateWebhook && $submittedSecret === '';
+		$manualWhSecret = !$regenerateWebhook && ($storedWebhook['id'] ?? '') === 'manual' ? $submittedSecret : null;
 
 		try {
 			if ($secretChanged) {

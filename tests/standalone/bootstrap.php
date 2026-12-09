@@ -132,7 +132,7 @@ namespace BTCPayServer\Http {
 		public static bool $markInvalidTimeout = false;
 
 		public function request(string $method, string $url, array $headers = [], string $body = ''): ResponseInterface {
-			self::$requests[] = ['method' => $method, 'url' => $url, 'body' => $body];
+			self::$requests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
 			$status = 200;
 			$data = [];
 			if ($method === 'GET' && str_ends_with($url, '/api-keys/current')) {

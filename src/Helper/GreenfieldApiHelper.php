@@ -116,8 +116,13 @@ class GreenfieldApiHelper {
 		return $pendingSetup['url'];
 	}
 
-	public static function getServerInfo(): ?ServerInfo {
-		if ($config = self::getConfig()) {
+	public static function getServerInfo(?string $url = null, ?string $apiKey = null): ?ServerInfo {
+		if ($url !== null && $apiKey !== null) {
+			$config = ['url' => rtrim($url, '/'), 'api_key' => $apiKey];
+		} else {
+			$config = self::getConfig();
+		}
+		if ($config) {
 			try {
 				$client = new Server( $config['url'], $config['api_key'] );
 				return $client->getInfo();
