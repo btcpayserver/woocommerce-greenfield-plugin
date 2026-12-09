@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 // Replace only the request input/headers; exercise the real webhook handler and signature check.
 namespace BTCPayServer\WC\Gateway {
-	function file_get_contents($path) {
+	function file_get_contents(...$args) {
 		\WebhookProcessingState::$inputReads++;
+		\WebhookProcessingState::$inputReadArguments = $args;
+		if (count($args) >= 5) {
+			return substr(\WebhookProcessingState::$payload, 0, $args[4]);
+		}
 		return \WebhookProcessingState::$payload;
 	}
 	function getallheaders() {
@@ -35,6 +39,7 @@ namespace {
 		public static WC_Order $order;
 		public static string $signatureMode = 'valid';
 		public static int $inputReads = 0;
+	public static array $inputReadArguments = [];
 		public static int $headerReads = 0;
 		public static int $orderLookups = 0;
 		public static array $responseHeaders = [];
@@ -157,6 +162,7 @@ namespace {
 			'logs' => WebhookTestState::$logs,
 			'unexpectedRequests' => CurlClient::$unexpectedRequests,
 			'inputReads' => WebhookProcessingState::$inputReads,
+			'inputReadArguments' => WebhookProcessingState::$inputReadArguments,
 			'headerReads' => WebhookProcessingState::$headerReads,
 			'orderLookups' => WebhookProcessingState::$orderLookups,
 			'responseHeaders' => WebhookProcessingState::$responseHeaders,
@@ -194,6 +200,9 @@ namespace {
 		], JSON_THROW_ON_ERROR);
 		if (array_key_exists('rawBody', $fixture)) {
 			WebhookProcessingState::$payload = $fixture['rawBody'];
+		}
+		if (!($fixture['missingContentLength'] ?? false)) {
+			$_SERVER['CONTENT_LENGTH'] = (string) strlen(WebhookProcessingState::$payload);
 		}
 		if (array_key_exists('orderStates', $fixture)) {
 			WebhookTestState::$options['btcpay_gf_order_states'] = $fixture['orderStates'];
@@ -250,6 +259,17 @@ namespace {
 	checkSame(400, $result['response'], 'Unsigned form body is rejected');
 	checkSame(0, $result['orderLookups'], 'Unsigned form body never looks up orders');
 	checkSame([], $result['requests'], 'Unsigned form body never contacts API');
+	// LOW-04: reject an oversized payload before reading or authenticating it;
+	// chunks without a declared size must still get a finite read limit.
+	$result = requestWebhook(['rawBody' => str_repeat('x', 262145), 'signature' => 'missing']);
+	checkSame(413, $result['response'], 'Oversized webhook body is rejected');
+	checkSame(0, $result['inputReads'], 'Oversized declared body is rejected before reading');
+	checkSame(0, $result['headerReads'], 'Oversized body is rejected before signature handling');
+	$result = requestWebhook(['rawBody' => str_repeat('x', 262145), 'signature' => 'missing', 'missingContentLength' => true]);
+	checkSame(413, $result['response'], 'Oversized chunk without declared length is rejected');
+	checkSame('php://input', $result['inputReadArguments'][0], 'Read raw webhook bytes');
+	checkSame(262145, $result['inputReadArguments'][4] ?? null, 'Unknown-size body is capped at 256 KiB plus overflow byte');
+
 	$result = requestWebhook(['rawBody' => '']);
 	checkSame(400, $result['response'], 'Empty POST is a client error');
 	checkSame(0, $result['orderLookups'], 'Empty POST rejected before order lookup');
@@ -292,6 +312,15 @@ namespace {
 	$result = requestWebhook(['invoice' => ['status' => 'Settled', 'additionalStatus' => 'PaidOver', 'amount' => '100.00', 'currency' => 'USD']]);
 	checkSame(200, $result['response'], 'Overpaid settlement succeeds');
 	checkSame(1, $result['order']['completions'], 'Overpaid settlement completes payment');
+	// LOW-07: a merchant may confirm settlement manually in BTCPay. Those
+	// settlements must follow the same verified amount/currency checks and complete.
+	foreach (['Marked', null] as $additionalStatus) {
+		$result = requestWebhook(['invoice' => [
+			'status' => 'Settled', 'additionalStatus' => $additionalStatus, 'amount' => '100.00', 'currency' => 'USD',
+		]]);
+		checkSame(200, $result['response'], 'Manually marked or legacy settled invoice is acknowledged');
+		checkSame(1, $result['order']['completions'], 'Manually marked or missing additional status still settles');
+	}
 	foreach (['processing', 'completed'] as $status) {
 		$result = requestWebhook(['order' => ['status' => $status], 'protect' => 'yes', 'apiStatus' => 503]);
 		checkSame(200, $result['response'], 'Protected order stays acknowledged');

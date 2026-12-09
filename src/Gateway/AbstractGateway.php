@@ -18,6 +18,7 @@ use BTCPayServer\WC\Helper\OrderStates;
 abstract class AbstractGateway extends \WC_Payment_Gateway {
 	const ICON_MEDIA_OPTION = 'icon_media_id';
 	const DEFAULT_DESCRIPTION = 'You will be redirected to BTCPay to complete your purchase.';
+	private const MAX_WEBHOOK_BODY_BYTES = 262144;
 	public $tokenType;
 	public $primaryPaymentMethod;
 	protected $apiHelper;
@@ -499,7 +500,18 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 			wp_die('Method not allowed.', '', ['response' => 405]);
 		}
 
-		if ($rawPostData = file_get_contents("php://input")) {
+		$contentLength = $_SERVER['CONTENT_LENGTH'] ?? null;
+		if (is_string($contentLength) && ctype_digit($contentLength) && (int) $contentLength > self::MAX_WEBHOOK_BODY_BYTES) {
+			wp_die('Webhook request body is too large.', '', ['response' => 413]);
+		}
+		// A missing or untrusted length must not turn into an unbounded allocation.
+		// Read one overflow byte and never authenticate a truncated body.
+		$rawPostData = file_get_contents('php://input', false, null, 0, self::MAX_WEBHOOK_BODY_BYTES + 1);
+		if (is_string($rawPostData) && strlen($rawPostData) > self::MAX_WEBHOOK_BODY_BYTES) {
+			wp_die('Webhook request body is too large.', '', ['response' => 413]);
+		}
+
+		if ($rawPostData) {
 			// Validate webhook request.
 			// Note: getallheaders() CamelCases all headers for PHP-FPM/Nginx but for others maybe not, so "BTCPay-Sig" may becomes "Btcpay-Sig".
 			$headers = getallheaders();
@@ -826,17 +838,20 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 					wp_die('Could not verify the settled invoice.', '', ['response' => 503]);
 				}
 
-				// PaidOver is an additional invoice status. Only Settled and Settled (PaidOver) may complete an order.
+				// PaidOver is an additional invoice status. Marked is a settlement explicitly
+				// confirmed by a merchant in BTCPay; older invoices may have no additional
+				// status at all. Still reject PaidLate and unconcluded settlement states.
 				// Do not use InvoiceResult::isSettled() here because the client also treats PaidLate as settled.
 				$allowedAdditionalStatuses = [
 					'None',
-					InvoiceResult::ADDITIONAL_STATUS_PAID_OVER
+					InvoiceResult::ADDITIONAL_STATUS_PAID_OVER,
+					InvoiceResult::ADDITIONAL_STATUS_MARKED,
 				];
 				$invoiceIsOverpaid = $invoiceAdditionalStatus === InvoiceResult::ADDITIONAL_STATUS_PAID_OVER;
 
 				if (
 					$invoiceStatus !== InvoiceResult::STATUS_SETTLED ||
-					!in_array($invoiceAdditionalStatus, $allowedAdditionalStatuses, true)
+					($invoiceAdditionalStatus !== null && !in_array($invoiceAdditionalStatus, $allowedAdditionalStatuses, true))
 				) {
 					$additionalStatusForLog = $invoiceAdditionalStatus ?? 'Unknown';
 					Logger::debug(
