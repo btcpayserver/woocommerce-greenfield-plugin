@@ -683,6 +683,40 @@ namespace {
 	checkSame(0, $result['order']['completions'], 'Double payment does not complete the order again');
 	checkSame(1, count($result['order']['notes']), 'Double payment adds a reconciliation note');
 
+	// Review round 3: a paid-late order left in an unpaid status (e.g. on-hold or an
+	// ignored paid-late mapping) must still reach payment_complete() when the regular
+	// InvoiceSettled event for the SAME recorded invoice arrives afterwards.
+	$result = requestWebhook([
+		'order' => ['status' => 'on-hold', 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_payment_settled' => '1',
+			'BTCPay_paid_invoice_id' => 'invoice-a',
+			'BTCPay_snapshot_invoice-a' => '100.00|USD|total:100.00:USD',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-followup'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'],
+	]);
+	checkSame(200, $result['response'], 'Follow-up settlement of the recorded invoice is acknowledged');
+	checkSame(1, $result['order']['completions'], 'Follow-up settlement completes payment for a paid-late on-hold order');
+	checkSame('processing', $result['order']['status'], 'Follow-up settlement moves the unpaid paid-late order into the paid mapping');
+	checkSame(['GET', 'GET'], array_column($result['requests'], 'method'), 'Follow-up settlement verifies and stores payment data');
+
+	// Review round 3: the settlement marker must not swallow redeliveries after a
+	// mid-processing failure — the repeat settlement falls through to verification
+	// (a blocked repeat would answer 200 without any API contact).
+	$result = requestWebhook([
+		'order' => ['status' => 'processing', 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_payment_settled' => '1',
+			'BTCPay_paid_invoice_id' => 'invoice-a',
+			'BTCPay_snapshot_invoice-a' => '100.00|USD|total:100.00:USD',
+		]],
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-recover'],
+		'apiStatus' => 503,
+	]);
+	checkSame(503, $result['response'], 'Repeat settlement of the recorded invoice still requests redelivery on verification failure');
+	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Failed repeat settlement is not remembered');
+
 	// P1-1: the snapshot basis is captured BEFORE the invoice creation request, so a
 	// concurrent order change during the API call cannot store a mismatched basis.
 	WebhookTestState::$options = [

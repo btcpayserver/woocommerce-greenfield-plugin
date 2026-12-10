@@ -694,36 +694,42 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 			return true;
 		}
 
-		// Money-arriving events on an already-paid order are second payments: the
-		// recorded payment reference must not be overwritten and the order must not
-		// be completed twice. Document them for manual reconciliation instead of
-		// reprocessing. Replays of the SAME settled event are usually caught by the
-		// delivery idempotency before this point.
+		// Money-arriving events on an already-paid order must not overwrite the
+		// recorded payment reference or complete the order twice. A settlement of a
+		// DIFFERENT invoice (or an order paid without a recorded reference) is
+		// documented as a probable double payment for manual reconciliation.
+		// A repeat settlement of the SAME recorded invoice falls through: the regular
+		// settlement path is idempotent for already-processed steps and finishes any
+		// remaining ones (e.g. payment_complete() after a paid-late registration, or
+		// status/payment-data updates after a mid-processing failure). Replays of an
+		// identical delivery are caught by the delivery idempotency before this point.
 		if (
 			in_array($webhookData->type, ['InvoiceSettled', 'InvoicePaymentSettled'], true) &&
 			($order->has_status($paidStatuses) || $orderPaymentWasSettled)
 		) {
 			$paidInvoiceId = (string) $order->get_meta('BTCPay_paid_invoice_id');
-			if ($paidInvoiceId === $webhookData->invoiceId) {
-				$order->add_order_note(
-					sprintf(
-						/* translators: %s: BTCPay invoice ID. */
-						__('Settlement webhook for BTCPay invoice %s received, but this invoice was already processed for the order. No further changes were made.', 'btcpay-greenfield-for-woocommerce'),
-						$webhookData->invoiceId
-					)
-				);
-			} else {
-				$order->add_order_note(
-					sprintf(
-						/* translators: 1: BTCPay invoice ID, 2: Invoice ID of the recorded payment. */
-						__('Payment for BTCPay invoice %1$s received, but the order was already paid with invoice %2$s. This looks like a double payment: please verify and refund or adjust manually. The payment reference was not changed.', 'btcpay-greenfield-for-woocommerce'),
-						$webhookData->invoiceId,
-						$paidInvoiceId !== '' ? $paidInvoiceId : __('an earlier invoice', 'btcpay-greenfield-for-woocommerce')
-					)
-				);
+			if ($paidInvoiceId !== $webhookData->invoiceId) {
+				if ($paidInvoiceId !== '') {
+					$order->add_order_note(
+						sprintf(
+							/* translators: 1: BTCPay invoice ID, 2: Invoice ID of the recorded payment. */
+							__('Payment for BTCPay invoice %1$s received, but the order was already paid with invoice %2$s. This looks like a double payment: please verify and refund or adjust manually. The payment reference was not changed.', 'btcpay-greenfield-for-woocommerce'),
+							$webhookData->invoiceId,
+							$paidInvoiceId
+						)
+					);
+				} else {
+					$order->add_order_note(
+						sprintf(
+							/* translators: %s: BTCPay invoice ID. */
+							__('Payment for BTCPay invoice %s received, but the order is already paid. This looks like a double payment: please verify and refund or adjust manually. The payment reference was not changed.', 'btcpay-greenfield-for-woocommerce'),
+							$webhookData->invoiceId
+						)
+					);
+				}
+				Logger::debug('Order ' . $order->get_id() . ' is already paid; settlement of invoice ' . $webhookData->invoiceId . ' documented without state changes.');
+				return true;
 			}
-			Logger::debug('Order ' . $order->get_id() . ' is already paid; settlement of invoice ' . $webhookData->invoiceId . ' documented without state changes.');
-			return true;
 		}
 
 		switch ($webhookData->type) {

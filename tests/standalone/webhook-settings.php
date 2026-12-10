@@ -385,6 +385,27 @@ $tests['connection change with a manual webhook requires a new secret'] = static
 	checkPreserved($before);
 	checkRequests([]);
 };
+// Review round 3: the prefilled field resubmits the stored secret, and a missing
+// POST parameter falls back to it — neither may bypass the connection-change guard.
+$tests['connection change with a resubmitted old secret is rejected'] = static function ($settings) {
+	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
+	$before = WebhookTestState::$options;
+	$_POST['btcpay_gf_url'] = 'https://other.example';
+	$_POST['btcpay_gf_whsecret'] = OLD_SECRET;
+	unset($_POST['btcpay_gf_regenerate_webhook']);
+	$settings->save();
+	checkPreserved($before);
+	checkRequests([]);
+};
+$tests['connection change with a missing secret parameter is rejected'] = static function ($settings) {
+	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
+	$before = WebhookTestState::$options;
+	$_POST['btcpay_gf_url'] = 'https://other.example';
+	unset($_POST['btcpay_gf_whsecret'], $_POST['btcpay_gf_regenerate_webhook']);
+	$settings->save();
+	checkPreserved($before);
+	checkRequests([]);
+};
 $tests['connection change keeps a manual webhook when a new secret is entered'] = static function ($settings) {
 	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
 	$_POST['btcpay_gf_url'] = 'https://other.example';

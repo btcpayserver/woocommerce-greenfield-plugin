@@ -273,15 +273,12 @@ class GlobalSettings extends \WC_Settings_Page {
 			],
 			'order_states' => [
 				'type' => 'order_states',
-				'id' => 'btcpay_gf_order_states'
+				'id' => 'btcpay_gf_order_states',
 			],
-			'protect_orders' => [
-				'title' => __( 'Protect order status', 'btcpay-greenfield-for-woocommerce' ),
-				'type' => 'checkbox',
-				'default' => 'yes',
-				'desc' => _x( 'Protects order status from changing if it is already "processing" or "completed". This will protect against orders getting cancelled via webhook if they were paid in the meantime with another payment gateway. Default is ON.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
-				'id' => 'btcpay_gf_protect_order_status'
-			],
+			// Note: the former "Protect order status" checkbox was removed. Order-status
+			// protection is always enforced now (webhook events must never move an order
+			// out of a paid status or overwrite a recorded payment). The stored option
+			// remains for backward compatibility but has no effect.
 			'modal_checkout' => [
 				'title' => __( 'Modal checkout', 'btcpay-greenfield-for-woocommerce' ),
 				'type' => 'checkbox',
@@ -506,15 +503,20 @@ class GlobalSettings extends \WC_Settings_Page {
 		// is a separate, deliberate action so merely saving other settings cannot
 		// replace a working signing secret.
 		if ($submittedSecret === '' && !$rotateWebhook) {
-			if ($connectionChanged && ($storedWebhook['id'] ?? '') === 'manual') {
-				// The stored manual secret signs the previous server/store; it is not
-				// valid for the new connection. Carrying it over would make checkout
-				// work while webhook processing fails silently, so require an explicit
-				// re-configuration instead.
-				\WC_Admin_Settings::add_error(__('You changed the BTCPay connection, but the manually configured webhook secret belongs to the previous server or store. Enter the webhook secret of the new connection (or use the webhook rotation checkbox to register a new webhook automatically) and save again. Settings were not saved.', 'btcpay-greenfield-for-woocommerce'));
-				return false;
-			}
 			$submittedSecret = $storedWebhookSecret;
+		}
+		// The stored manual secret signs the previous server/store. Resubmitting it
+		// (prefilled field, blank field or a missing POST parameter) must not carry
+		// it over to the new connection, where webhook processing would fail
+		// silently while checkout keeps working. A NEW secret (or the rotation
+		// checkbox) is required for the new connection.
+		if (
+			$connectionChanged &&
+			($storedWebhook['id'] ?? '') === 'manual' &&
+			$submittedSecret === $storedWebhookSecret
+		) {
+			\WC_Admin_Settings::add_error(__('You changed the BTCPay connection, but the manually configured webhook secret belongs to the previous server or store. Enter the webhook secret of the new connection (or use the webhook rotation checkbox to register a new webhook automatically) and save again. Settings were not saved.', 'btcpay-greenfield-for-woocommerce'));
+			return false;
 		}
 
 		// Signing secrets are opaque: sanitizing or trimming them changes the signature.
