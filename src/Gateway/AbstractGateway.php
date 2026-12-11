@@ -647,10 +647,14 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 			$configuredOrderStates = array_merge($configuredOrderStates, $savedOrderStates);
 		}
 
-		// Order-status protection is always enforced: webhook events must never move an
-		// order out of a paid status or overwrite a recorded payment, regardless of the
-		// btcpay_gf_protect_order_status setting. The setting is kept for backward
-		// compatibility, but replay integrity is not configurable.
+		// Order-status protection is configurable (btcpay_gf_protect_order_status, default
+		// on): it guards the order status of orders that are in a paid status WITHOUT
+		// BTCPay settlement evidence (set manually or paid via another gateway). Webhook
+		// integrity is always enforced regardless: an order that BTCPay itself settled
+		// (BTCPay_payment_settled marker) must never be moved by earlier lifecycle
+		// events, and double-payment protection, the payment reference, amount
+		// verification and replay protection are not affected by this option.
+		$protectOrders = get_option('btcpay_gf_protect_order_status', 'yes') === 'yes';
 
 		// Never let events describing earlier lifecycle stages move orders out of paid
 		// statuses. This protects paid orders from webhook replays and out-of-order
@@ -681,9 +685,17 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 		$paidStatuses = array_values(array_unique(array_diff($paidStatuses, $earlyLifecycleStatuses)));
 		$orderPaymentWasSettled = (string) $order->get_meta('BTCPay_payment_settled') === '1';
 
+		// Lifecycle events on paid orders:
+		// - With BTCPay settlement evidence the order is protected unconditionally
+		//   (stale/out-of-order events must not move it, non-configurable).
+		// - Without evidence the status was set manually or by another gateway;
+		//   protection then follows the "Protect order status" option. When
+		//   disabled, lifecycle events may update the status per mapping (e.g. the
+		//   documented workflow of mapping Processing to processing and letting
+		//   InvoiceExpired/Invalid cancel unconfirmed orders, see PR #65).
 		if (
 			in_array($webhookData->type, ['InvoiceReceivedPayment', 'InvoiceProcessing', 'InvoiceExpired', 'InvoiceInvalid'], true) &&
-			($order->has_status($paidStatuses) || $orderPaymentWasSettled)
+			($orderPaymentWasSettled || ($protectOrders && $order->has_status($paidStatuses)))
 		) {
 			$note = sprintf(
 				/* translators: %s: BTCPay webhook event type. */

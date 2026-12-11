@@ -198,7 +198,7 @@ namespace {
 			'btcpay_gf_api_key' => 'test-key',
 			'btcpay_gf_store_id' => 'store-a',
 			'btcpay_gf_webhook' => ['secret' => WebhookProcessingState::SECRET],
-			'btcpay_gf_protect_order_status' => $fixture['protect'] ?? 'no',
+			'btcpay_gf_protect_order_status' => $fixture['protect'] ?? 'yes',
 		];
 		$order = new WC_Order();
 		foreach ($fixture['order'] ?? [] as $key => $value) {
@@ -380,6 +380,47 @@ namespace {
 	]);
 	checkSame(200, $result['response'], 'InvoiceInvalid on a configured settled status stays acknowledged');
 	checkSame('paid-custom', $result['order']['status'], 'Custom mapped paid status is preserved');
+
+	// Review round 5: order-status protection is configurable again. With the
+	// protection disabled, lifecycle events may update the status per mapping (the
+	// documented PR #65 workflow: Processing mapped to processing, unconfirmed
+	// orders cancelled by InvoiceExpired/Invalid).
+	$result = requestWebhook([
+		'order' => ['status' => 'processing'],
+		'protect' => 'no',
+		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-exp-unprotected'],
+	]);
+	checkSame(200, $result['response'], 'Lifecycle event with disabled protection is acknowledged');
+	checkSame('cancelled', $result['order']['status'], 'Disabled protection lets InvoiceExpired cancel the order (PR #65 workflow)');
+
+	// Webhook integrity is independent of the option: a stale lifecycle event must
+	// not move an order that BTCPay itself settled, even with protection disabled.
+	$result = requestWebhook([
+		'order' => ['status' => 'processing', 'meta' => ['BTCPay_id' => 'invoice-a', 'BTCPay_payment_settled' => '1']],
+		'protect' => 'no',
+		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-exp-stale'],
+	]);
+	checkSame(200, $result['response'], 'Stale lifecycle event with disabled protection stays acknowledged');
+	checkSame('processing', $result['order']['status'], 'Settlement evidence protects the order even with disabled protection');
+
+	// The money guard is also independent of the option: a different invoice
+	// settling on a paid order is still documented as a double payment.
+	$result = requestWebhook([
+		'order' => ['status' => 'processing', 'meta' => [
+			'BTCPay_id' => 'invoice-a',
+			'BTCPay_former_id' => 'invoice-b',
+			'BTCPay_paid_invoice_id' => 'invoice-a',
+			'BTCPay_payment_settled' => '1',
+		]],
+		'protect' => 'no',
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-b', 'deliveryId' => 'delivery-double-unprotected'],
+		'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'],
+	]);
+	checkSame(200, $result['response'], 'Double payment with disabled protection stays acknowledged');
+	checkSame([], $result['requests'], 'Double payment with disabled protection does not contact the API');
+	checkSame('processing', $result['order']['status'], 'Double payment with disabled protection preserves the order status');
+	checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Payment reference stays immutable with disabled protection');
+	checkSame(1, count($result['order']['notes']), 'Double payment with disabled protection adds a reconciliation note');
 
 	// MEDIUM-04: webhooks for a superseded invoice still resolve the order; only
 	// money-arriving events act on it, lifecycle events are ignored.

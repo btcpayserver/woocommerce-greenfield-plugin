@@ -46,6 +46,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				'BTCPayOrderStatesWarning',
 				[
 					'warningText' => __('Warning: Changing this from the default "On hold" while "Protect order status" is enabled is not recommended as it could have unintended side effects. <a href="https://docs.btcpayserver.org/FAQ/Integrations/#overriding-the-paid-payment-status" target="_blank">Learn more</a>.', 'btcpay-greenfield-for-woocommerce'),
+					'protectWarningText' => __('Warning: "Protect order status" is disabled. Webhook events can change order statuses even for paid orders (e.g. move a paid order back to cancelled). BTCPay settlement evidence and payment integrity checks still protect orders from replayed or stale events.', 'btcpay-greenfield-for-woocommerce'),
 				]
 			);
 
@@ -275,10 +276,18 @@ class GlobalSettings extends \WC_Settings_Page {
 				'type' => 'order_states',
 				'id' => 'btcpay_gf_order_states',
 			],
-			// Note: the former "Protect order status" checkbox was removed. Order-status
-			// protection is always enforced now (webhook events must never move an order
-			// out of a paid status or overwrite a recorded payment). The stored option
-			// remains for backward compatibility but has no effect.
+			// Note: order-status protection is configurable again (see the checkbox
+			// below), but it only guards status changes for orders WITHOUT BTCPay
+			// settlement evidence. Webhook integrity (double-payment protection,
+			// payment reference, amount verification, replay protection) is always
+			// enforced regardless of this setting.
+			'protect_orders' => [
+				'title' => __( 'Protect order status', 'btcpay-greenfield-for-woocommerce' ),
+				'type' => 'checkbox',
+				'default' => 'yes',
+				'desc' => _x( 'Protects order status from being changed by webhook events if it is already in a paid status (processing, completed or refunded), e.g. when the status was set manually or by another payment gateway. Payment integrity checks (double-payment protection, amount verification and replay protection) always stay enabled. Default is ON.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'id' => 'btcpay_gf_protect_order_status'
+			],
 			'modal_checkout' => [
 				'title' => __( 'Modal checkout', 'btcpay-greenfield-for-woocommerce' ),
 				'type' => 'checkbox',

@@ -2,125 +2,126 @@
 # This file is distributed under the same license as the BTCPay For Woocommerce V2 plugin.
 msgid ""
 msgstr ""
-"Project-Id-Version: BTCPay For Woocommerce V2 2.8.4\n"
-"Report-Msgid-Bugs-To: https://woocommerce.com/my-account/create-a-ticket/\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-09-22T08:55:11+02:00\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
-"language-team: LANGUAGE <EMAIL@ADDRESS>\n"
+"POT-Creation-Date: 2026-12-11T17:51:04+01:00\n"
+"Project-Id-Version: BTCPay For Woocommerce V2 2.8.9\n"
+"Report-Msgid-Bugs-To: https://woocommerce.com/my-account/create-a-ticket/\n"
 "X-Domain: btcpay-greenfield-for-woocommerce\n"
+"X-Generator: WP-CLI 3.0.1\n"
+"language-team: LANGUAGE <EMAIL@ADDRESS>\n"
 
 #. Plugin Name of the plugin
-#: btcpay-greenfield-for-woocommerce.php
+#: btcpay-greenfield-for-woocommerce.php:3
 msgid "BTCPay For Woocommerce V2"
 msgstr ""
 
 #. Plugin URI of the plugin
-#: btcpay-greenfield-for-woocommerce.php
+#: btcpay-greenfield-for-woocommerce.php:4
 msgid "https://wordpress.org/plugins/btcpay-greenfield-for-woocommerce/"
 msgstr ""
 
 #. Description of the plugin
-#: btcpay-greenfield-for-woocommerce.php
+#: btcpay-greenfield-for-woocommerce.php:5
 msgid "BTCPay Server is a free and open-source bitcoin payment processor which allows you to receive payments in Bitcoin and altcoins directly, with no fees, transaction cost or a middleman."
 msgstr ""
 
 #. Author of the plugin
-#: btcpay-greenfield-for-woocommerce.php
+#: btcpay-greenfield-for-woocommerce.php:6
 msgid "BTCPay Server"
 msgstr ""
 
 #. Author URI of the plugin
-#: btcpay-greenfield-for-woocommerce.php
+#: btcpay-greenfield-for-woocommerce.php:7
 msgid "https://btcpayserver.org"
 msgstr ""
 
 #. translators: 1: Opening link to the plugin settings, 2: Closing link tag.
-#: btcpay-greenfield-for-woocommerce.php:141
+#: btcpay-greenfield-for-woocommerce.php:151
 #, php-format
 msgid "Plugin not configured yet, please %1$sconfigure the plugin here%2$s"
 msgstr ""
 
 #. translators: %s: Current PHP version.
-#: btcpay-greenfield-for-woocommerce.php:161
+#: btcpay-greenfield-for-woocommerce.php:171
 #, php-format
 msgid "Your PHP version is %s but BTCPay Greenfield Payment plugin requires version 8.0+."
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:169
+#: btcpay-greenfield-for-woocommerce.php:179
 msgid "WooCommerce seems to be not installed. Make sure you do before you activate BTCPayServer Payment Gateway."
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:175
+#: btcpay-greenfield-for-woocommerce.php:185
 msgid "The PHP cURL extension is not installed. Make sure it is available otherwise this plugin will not work."
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:185
+#: btcpay-greenfield-for-woocommerce.php:195
 msgid "Seems you have the old BTCPay for WooCommerce plugin installed. While it should work it is strongly recommended to not run both versions but rely on the maintained version (BTCPay Greenfield for WooCommerce)."
 msgstr ""
 
 #. translators: 1: Opening review link, 2: Closing link tag, 3: Opening "Remind me later" button, 4: Closing button tag, 5: Opening "Stop reminding me forever" button, 6: Closing button tag.
-#: btcpay-greenfield-for-woocommerce.php:197
+#: btcpay-greenfield-for-woocommerce.php:207
 #, php-format
 msgid "Thank you for using BTCPay for WooCommerce! If you like the plugin, we would love if you %1$sleave us a review%2$s. %3$sRemind me later%4$s %5$sStop reminding me forever!%6$s"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:500
+#. translators: 1: Opening link to the plugin settings, 2: Closing link tag, 3: Opening "Remind me in 7 days" button, 4: Closing button tag.
+#: btcpay-greenfield-for-woocommerce.php:309
+#, php-format
+msgid "Debug logging is currently enabled. Debug logs may contain sensitive customer data, so please remember to disable it after debugging. You can turn it off in the %1$splugin settings%2$s. %3$sRemind me in 7 days%4$s"
+msgstr ""
+
+#: btcpay-greenfield-for-woocommerce.php:542
 msgid "Settings"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:502
+#: btcpay-greenfield-for-woocommerce.php:544
 msgid "Debug log"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:504
+#: btcpay-greenfield-for-woocommerce.php:546
 msgid "Docs"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:506
+#: btcpay-greenfield-for-woocommerce.php:548
 msgid "Support Chat"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:547
+#: btcpay-greenfield-for-woocommerce.php:589
 msgid "Invalid or expired API setup request. Please start the setup wizard again."
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:567
-msgid "Error on verifiying redirected API wey with stored BTCPay Server url. Aborting API wizard. Please try again or do a manual setup."
-msgstr ""
-
-#: btcpay-greenfield-for-woocommerce.php:586
-msgid "Successfully received api key and store id from BTCPay Server API. Please finish setup by saving this settings form."
-msgstr ""
-
-#: btcpay-greenfield-for-woocommerce.php:590
-#: src/Admin/GlobalSettings.php:466
-msgid "Successfully registered a new webhook on BTCPay Server."
-msgstr ""
-
-#: btcpay-greenfield-for-woocommerce.php:594
-msgid "Could not register a new webhook on the store."
-msgstr ""
-
-#: btcpay-greenfield-for-woocommerce.php:603
-msgid "Please make sure you only select one store on the BTCPay API authorization page."
+#: btcpay-greenfield-for-woocommerce.php:599
+msgid "No API key received. Please start the setup wizard again."
 msgstr ""
 
 #: btcpay-greenfield-for-woocommerce.php:608
-msgid "Error processing the data from BTCPay. Please try again."
+msgid "Could not verify the API key with BTCPay Server. Previous settings were kept. Please try again or use manual setup."
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:655
+#: btcpay-greenfield-for-woocommerce.php:615
+msgid "The API key must have the required permissions for exactly one store. Previous settings were kept."
+msgstr ""
+
+#: btcpay-greenfield-for-woocommerce.php:621
+msgid "Could not register a webhook on the store. Previous settings were kept. Please try again or use manual setup."
+msgstr ""
+
+#: btcpay-greenfield-for-woocommerce.php:631
+msgid "Successfully received api key and store id from BTCPay Server API. Please finish setup by saving this settings form."
+msgstr ""
+
+#: btcpay-greenfield-for-woocommerce.php:678
 msgid "Open BTCPay invoice"
 msgstr ""
 
-#: btcpay-greenfield-for-woocommerce.php:675
-#: btcpay-greenfield-for-woocommerce.php:679
+#: btcpay-greenfield-for-woocommerce.php:698
+#: btcpay-greenfield-for-woocommerce.php:702
 msgid "BTCPay"
 msgstr ""
 
@@ -142,453 +143,571 @@ msgstr ""
 msgid "Warning: Changing this from the default \"On hold\" while \"Protect order status\" is enabled is not recommended as it could have unintended side effects. <a href=\"https://docs.btcpayserver.org/FAQ/Integrations/#overriding-the-paid-payment-status\" target=\"_blank\">Learn more</a>."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:58
+#: src/Admin/GlobalSettings.php:49
+msgid "Warning: \"Protect order status\" is disabled. Webhook events can change order statuses even for paid orders (e.g. move a paid order back to cancelled). BTCPay settlement evidence and payment integrity checks still protect orders from replayed or stale events."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:59
 msgid "The PHP bcmath extension is not installed. Make sure it is available otherwise the \"Sats-Mode\" will not work."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:67
+#: src/Admin/GlobalSettings.php:68
 msgctxt "global_settings"
 msgid "BTCPay Server Payments settings"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:88
+#: src/Admin/GlobalSettings.php:70
+msgid "Your BTCPay Server connection uses HTTP and is insecure. It should not be used in a production environment. Use HTTPS instead."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:92
 msgctxt "global_settings"
 msgid "BTCPay Server connected."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:90
+#: src/Admin/GlobalSettings.php:94
 msgctxt "global_settings"
 msgid "Not connected. Please use the setup wizard above or check advanced settings to manually enter connection settings."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:108
+#: src/Admin/GlobalSettings.php:112
 msgctxt "global_settings"
 msgid "Webhook setup automatically."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:110
+#: src/Admin/GlobalSettings.php:114
 msgctxt "global_settings"
 msgid "No webhook setup, yet."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:114
+#: src/Admin/GlobalSettings.php:118
 msgctxt "global_settings"
 msgid "Webhook setup manually with webhook secret."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:120
+#: src/Admin/GlobalSettings.php:131
+msgctxt "global_settings"
+msgid "BTCPay Server URL"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:137
+msgctxt "global_settings"
+msgid "URL/host to your BTCPay Server instance. Note: if you use a self hosted node like Umbrel, RaspiBlitz, myNode, etc. you will have to make sure your node is reachable from the internet. You can do that through <a href=\"https://docs.btcpayserver.org/Deployment/ReverseProxyToTor/\" target=\"_blank\">Tor</a>, <a href=\"https://docs.btcpayserver.org/Docker/cloudflare-tunnel/\" target=\"_blank\">Cloudflare</a> or <a href=\"https://docs.btcpayserver.org/Deployment/ReverseSSHtunnel/\" target=\"_blank\">SSH (advanced)</a>."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:138
+msgctxt "global_settings"
+msgid "https://mainnet.demo.btcpayserver.org"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:143
+msgctxt "global_settings"
+msgid "Setup wizard"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:149
+msgctxt "global_settings"
+msgid "Setup status"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:155
+msgid "Advanced settings"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:158
+msgctxt "global_settings"
+msgid "Show all connection settings / manual setup."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:162
+msgctxt "global_settings"
+msgid "BTCPay API Key"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:164
+msgctxt "global_settings"
+msgid "Your BTCPay API Key. Leave blank to keep the stored key. If you do not have one yet, use the setup wizard above."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:170
+msgctxt "global_settings"
+msgid "Store ID"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:172
+msgctxt "global_settings"
+msgid "Your BTCPay Store ID. You can find it on the store settings page on your BTCPay Server."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:177
+msgctxt "global_settings"
+msgid "Webhook secret (optional)"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:179
+msgctxt "global_settings"
+msgid "Leave blank to keep the current webhook secret. For manual setup, enter the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:180
+msgctxt "global_settings"
+msgid "The BTCPay webhook endpoint can be reached here: /wc-api/btcpaygf_default/"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:188
+msgctxt "global_settings"
+msgid "Rotate webhook secret"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:190
+msgctxt "global_settings"
+msgid "On save, register a new webhook on BTCPay Server and replace the stored secret."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:197
+msgctxt "global_settings"
+msgid "Webhook status"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:208
+msgid "Connection settings"
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:210
+msgctxt "global_settings"
+msgid "Only administrators can view or change the BTCPay Server connection settings. Please contact a store administrator if the connection needs to be set up or changed."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:221
 msgctxt "global_settings"
 msgid "Connection settings"
 msgstr ""
 
 #. translators: 1: BTCPay plugin version, 2: Current PHP major and minor version.
-#: src/Admin/GlobalSettings.php:128
+#: src/Admin/GlobalSettings.php:229
 #, php-format
 msgctxt "global_settings"
 msgid "This plugin version is %1$s and your PHP version is %2$s. Check out our <a href=\"https://docs.btcpayserver.org/WooCommerce/\" target=\"_blank\">installation instructions</a>. If you need assistance, please come on our <a href=\"https://chat.btcpayserver.org\" target=\"_blank\">chat</a>. Thank you for using BTCPay!"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:135
-msgctxt "global_settings"
-msgid "BTCPay Server URL"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:141
-msgctxt "global_settings"
-msgid "URL/host to your BTCPay Server instance. Note: if you use a self hosted node like Umbrel, RaspiBlitz, myNode, etc. you will have to make sure your node is reachable from the internet. You can do that through <a href=\"https://docs.btcpayserver.org/Deployment/ReverseProxyToTor/\" target=\"_blank\">Tor</a>, <a href=\"https://docs.btcpayserver.org/Docker/cloudflare-tunnel/\" target=\"_blank\">Cloudflare</a> or <a href=\"https://docs.btcpayserver.org/Deployment/ReverseSSHtunnel/\" target=\"_blank\">SSH (advanced)</a>."
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:142
-msgctxt "global_settings"
-msgid "https://mainnet.demo.btcpayserver.org"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:147
-msgctxt "global_settings"
-msgid "Setup wizard"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:153
-msgctxt "global_settings"
-msgid "Setup status"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:159
-msgid "Advanced settings"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:162
-msgctxt "global_settings"
-msgid "Show all connection settings / manual setup."
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:166
-msgctxt "global_settings"
-msgid "BTCPay API Key"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:168
-msgctxt "global_settings"
-msgid "Your BTCPay API Key. If you do not have any yet use the setup wizard above."
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:173
-msgctxt "global_settings"
-msgid "Store ID"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:175
-msgctxt "global_settings"
-msgid "Your BTCPay Store ID. You can find it on the store settings page on your BTCPay Server."
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:180
-msgctxt "global_settings"
-msgid "Webhook secret (optional)"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:182
-msgctxt "global_settings"
-msgid "Leave the existing secret unchanged to keep the current webhook. Clear it to create a new webhook automatically on save. For manual setup, copy the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret."
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:183
-msgctxt "global_settings"
-msgid "The BTCPay webhook endpoint can be reached here: "
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:191
-msgctxt "global_settings"
-msgid "Webhook status"
-msgstr ""
-
-#: src/Admin/GlobalSettings.php:202
+#: src/Admin/GlobalSettings.php:244
 msgctxt "global_settings"
 msgid "General settings"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:211
+#: src/Admin/GlobalSettings.php:253
 msgctxt "global_settings"
 msgid "Default checkout text"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:213
+#: src/Admin/GlobalSettings.php:255
 msgctxt "global_settings"
 msgid "Text shown at checkout unless overridden in the payment gateway settings."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:214
-#: src/Gateway/AbstractGateway.php:950
+#: src/Admin/GlobalSettings.php:256
+#: src/Gateway/AbstractGateway.php:1671
 msgctxt "global_settings"
 msgid "You will be redirected to BTCPay to complete your purchase."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:221
+#: src/Admin/GlobalSettings.php:263
 msgctxt "global_settings"
 msgid "An invoice becomes settled after the payment has this many confirmations..."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:223
+#: src/Admin/GlobalSettings.php:265
 msgctxt "global_settings"
 msgid "Keep BTCPay Server store level configuration"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:224
+#: src/Admin/GlobalSettings.php:266
 msgctxt "global_settings"
 msgid "0 confirmation on-chain"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:225
+#: src/Admin/GlobalSettings.php:267
 msgctxt "global_settings"
 msgid "1 confirmation on-chain"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:226
+#: src/Admin/GlobalSettings.php:268
 msgctxt "global_settings"
 msgid "2 confirmations on-chain"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:227
+#: src/Admin/GlobalSettings.php:269
 msgctxt "global_settings"
 msgid "6 confirmations on-chain"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:238
+#: src/Admin/GlobalSettings.php:285
 msgid "Protect order status"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:241
+#: src/Admin/GlobalSettings.php:288
 msgctxt "global_settings"
-msgid "Protects order status from changing if it is already \"processing\" or \"completed\". This will protect against orders getting cancelled via webhook if they were paid in the meantime with another payment gateway. Default is ON."
+msgid "Protects order status from being changed by webhook events if it is already in a paid status (processing, completed or refunded), e.g. when the status was set manually or by another payment gateway. Payment integrity checks (double-payment protection, amount verification and replay protection) always stay enabled. Default is ON."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:245
+#: src/Admin/GlobalSettings.php:292
 msgid "Modal checkout"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:248
+#: src/Admin/GlobalSettings.php:295
 msgctxt "global_settings"
 msgid "Opens a modal overlay on the checkout page instead of redirecting to BTCPay Server."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:252
+#: src/Admin/GlobalSettings.php:299
 msgid "Separate Payment Gateways"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:255
+#: src/Admin/GlobalSettings.php:302
 msgctxt "global_settings"
 msgid "Make all supported and enabled payment methods available as their own payment gateway. This opens new possibilities like discounts for specific payment methods. See our <a href=\"https://docs.btcpayserver.org/FAQ/Integrations/#how-to-configure-additional-token-support-separate-payment-gateways\" target=\"_blank\">full guide here</a>"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:259
+#: src/Admin/GlobalSettings.php:306
 msgid "Sats-Mode"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:262
+#: src/Admin/GlobalSettings.php:309
 msgctxt "global_settings"
 msgid "Makes Satoshis/Sats available as currency \"SAT\" (can be found in WooCommerce->Settings->General) and handles conversion to BTC before creating the invoice on BTCPay."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:266
+#: src/Admin/GlobalSettings.php:313
 msgid "Customer visible refunds"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:269
+#: src/Admin/GlobalSettings.php:316
 msgctxt "global_settings"
 msgid "If enabled, it will show the order refund note also to the customer, trigger an email to customer with the refund link, and display refund links on the customer order details page."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:273
+#: src/Admin/GlobalSettings.php:320
 msgid "Debug Log"
 msgstr ""
 
 #. translators: %s: URL of the WooCommerce log viewer.
-#: src/Admin/GlobalSettings.php:278
+#: src/Admin/GlobalSettings.php:325
 #, php-format
 msgctxt "global_settings"
-msgid "Enable logging <a href=\"%s\" class=\"button\">View Logs</a>"
+msgid "Enable logging <a href=\"%s\" class=\"button\">View Logs</a> Debug logs may contain sensitive customer data, so remember to disable debugging after you are done."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:309
-msgid "The provided API key scope is valid for multiple stores, please make sure to create one for a single store."
+#: src/Admin/GlobalSettings.php:385
+msgid "The API key must be scoped to exactly one store. Settings were not saved."
 msgstr ""
 
 #. translators: %s: Comma-separated list of required BTCPay API permissions.
-#: src/Admin/GlobalSettings.php:318
+#: src/Admin/GlobalSettings.php:394
 #, php-format
 msgid "The provided API key does not match the required permissions. Please make sure the following permissions are are given: %s"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:332
+#: src/Admin/GlobalSettings.php:403
+msgid "The store ID does not match the API key scope. Settings were not saved."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:413
 msgid "Your BTCPay Server is not fully synched yet. Until fully synched the checkout will not work."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:341
+#: src/Admin/GlobalSettings.php:422
 msgid "Your BTCPay Server version does not support refunds, please update to at least version 1.7.6 or newer."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:347
+#: src/Admin/GlobalSettings.php:428
 msgid "Your api key does not support refunds, if you want to use that feature you need to create a new API key with permission. See our guide <a href=\"https://docs.btcpayserver.org/WooCommerce/#create-a-new-api-key\" target=\"_blank\" rel=\"noreferrer\">here</a>."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:364
+#: src/Admin/GlobalSettings.php:443
 msgid "No wallet configured on your BTCPay Server store settings. Make sure to add at least one otherwise this plugin will not work."
 msgstr ""
 
 #. translators: %s: Error message from the BTCPay API request.
-#: src/Admin/GlobalSettings.php:371
+#: src/Admin/GlobalSettings.php:450
 #, php-format
 msgid "Exception loading wallet information (payment methods) from BTCPay Server: %s."
 msgstr ""
 
 #. translators: %s: Error message from the BTCPay API request.
-#: src/Admin/GlobalSettings.php:381
+#: src/Admin/GlobalSettings.php:459
 #, php-format
 msgid "Error fetching data for this API key from server. Please check if the key is valid. Error: %s"
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:398
+#: src/Admin/GlobalSettings.php:480
 msgid "The PHP bcmath extension is not installed. Make sure it is available otherwise the \"Sats-Mode\" will not work. Disabled Sats-Mode until requirements are met."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:423
+#: src/Admin/GlobalSettings.php:528
+msgid "You changed the BTCPay connection, but the manually configured webhook secret belongs to the previous server or store. Enter the webhook secret of the new connection (or use the webhook rotation checkbox to register a new webhook automatically) and save again. Settings were not saved."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:534
 msgid "Invalid webhook secret. Copy the actual secret from BTCPay Server; \"manual\" is not a secret. Settings were not saved."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:430
+#: src/Admin/GlobalSettings.php:541
 msgid "A new webhook secret must contain at least 16 characters. Copy a randomly generated secret from BTCPay Server. Settings were not saved."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:444
+#: src/Admin/GlobalSettings.php:555
 msgid "Successfully setup manual webhook."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:446
+#: src/Admin/GlobalSettings.php:557
 msgid "Webhook already exists, skipping webhook creation."
 msgstr ""
 
-#: src/Admin/GlobalSettings.php:474
+#: src/Admin/GlobalSettings.php:577
+msgid "Successfully registered a new webhook on BTCPay Server."
+msgstr ""
+
+#: src/Admin/GlobalSettings.php:585
 msgid "Could not verify or save the webhook on BTCPay Server. Previous settings were kept. Please try again."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:31
+#: src/Gateway/AbstractGateway.php:32
 #: src/Gateway/DefaultGateway.php:19
 msgid "Proceed to BTCPay"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:85
+#: src/Gateway/AbstractGateway.php:86
 msgid "Enabled/Disabled"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:87
+#: src/Gateway/AbstractGateway.php:88
 msgid "Enable this payment gateway."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:93
+#: src/Gateway/AbstractGateway.php:94
 #: src/Helper/SettingsHelper.php:12
 msgid "Title"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:95
+#: src/Gateway/AbstractGateway.php:96
 #: src/Helper/SettingsHelper.php:14
 msgid "Controls the name of this payment method as displayed to the customer during checkout."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:100
+#: src/Gateway/AbstractGateway.php:101
 #: src/Helper/SettingsHelper.php:19
 msgid "Custom checkout text"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:102
+#: src/Gateway/AbstractGateway.php:103
 #: src/Helper/SettingsHelper.php:21
 msgid "Overrides the default checkout text from BTCPay settings. Leave empty to use the default."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:119
+#: src/Gateway/AbstractGateway.php:120
+#: src/Gateway/AbstractGateway.php:1523
+#: src/Gateway/AbstractGateway.php:1534
 msgid "Can't process order. Please contact us if the problem persists."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:241
+#: src/Gateway/AbstractGateway.php:262
 msgid "Refund of order "
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:329
+#: src/Gateway/AbstractGateway.php:350
 msgid "Gateway Icon:"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:334
+#: src/Gateway/AbstractGateway.php:355
 msgid "Upload or select icon"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:340
+#: src/Gateway/AbstractGateway.php:361
 msgid "Remove image"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:390
+#: src/Gateway/AbstractGateway.php:411
 msgid "Use this image"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:391
+#: src/Gateway/AbstractGateway.php:412
 msgid "Insert image"
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:463
+#: src/Gateway/AbstractGateway.php:484
 msgctxt "js"
 msgid "The invoice expired. Please try again, choose a different payment method or contact us if you paid but the payment did not confirm in time."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:464
+#: src/Gateway/AbstractGateway.php:485
 msgctxt "js"
 msgid "The invoice is invalid. Please try again, choose a different payment method or contact us if you paid but the payment did not confirm in time."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:465
+#: src/Gateway/AbstractGateway.php:486
 msgctxt "js"
 msgid "Payment aborted by you. Please try again or choose a different payment method."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:466
+#: src/Gateway/AbstractGateway.php:487
 msgctxt "js"
 msgid "Error processing checkout. Please try again or choose another payment option."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:467
+#: src/Gateway/AbstractGateway.php:488
 msgctxt "js"
 msgid "Processing…"
 msgstr ""
 
 #. translators: %s: BTCPay webhook event type.
-#: src/Gateway/AbstractGateway.php:556
+#: src/Gateway/AbstractGateway.php:702
 #, php-format
-msgid "Webhook (%s) received from BTCPay, but the order is already processing or completed, skipping to update order status. Please manually check if everything is alright."
+msgid "Webhook (%s) received from BTCPay, but the order is already paid (processing, completed, refunded or a configured settled status), skipping to update order status. Please manually check if everything is alright."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:568
+#. translators: 1: BTCPay invoice ID, 2: Invoice ID of the recorded payment.
+#: src/Gateway/AbstractGateway.php:728
+#, php-format
+msgid "Payment for BTCPay invoice %1$s received, but the order was already paid with invoice %2$s. This looks like a double payment: please verify and refund or adjust manually. The payment reference was not changed."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:737
+#, php-format
+msgid "Payment for BTCPay invoice %s received, but the order is already paid. This looks like a double payment: please verify and refund or adjust manually. The payment reference was not changed."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:751
 msgid "Invoice (partial) payment incoming (unconfirmed) after invoice was already expired."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:571
+#: src/Gateway/AbstractGateway.php:754
 msgid "Invoice (partial) payment incoming (unconfirmed). Waiting for settlement."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:590
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:789
+#, php-format
+msgid "InvoicePaymentSettled webhook received, but BTCPay invoice %s could not be verified to check the paid amount. The order status was not updated. Please retry the webhook or check the invoice manually."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:802
+#, php-format
+msgid "InvoicePaymentSettled webhook received, but the BTCPay invoice %s does not match the current order total or currency (the order may have been changed after the invoice was created). The order status was not updated. Please check the invoice manually."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:823
+#, php-format
+msgid "BTCPay invoice %s settled fully, but the order is already paid. The order status was not changed."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:834
 msgid "Invoice fully settled after invoice was already expired. Needs manual checking."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:595
+#: src/Gateway/AbstractGateway.php:840
 msgid "(Partial) payment settled but invoice not settled yet (could be more transactions incoming). Needs manual checking."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:599
+#: src/Gateway/AbstractGateway.php:842
+msgid "(Partial) payment settled but invoice not settled yet. The order is already paid, so the status was not changed."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:850
+#, php-format
+msgid "A (partial) payment settled on superseded BTCPay invoice %s, but the invoice is not fully settled yet. The current invoice of this order remains payable. Please check the payment manually."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:857
 msgid "Invoice (partial) payment settled."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:609
+#: src/Gateway/AbstractGateway.php:867
 msgid "Invoice payment received fully with overpayment, waiting for settlement."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:611
+#: src/Gateway/AbstractGateway.php:869
 msgid "Invoice payment received fully, waiting for settlement."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:617
+#: src/Gateway/AbstractGateway.php:875
 msgid "Invoice manually marked invalid."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:619
+#: src/Gateway/AbstractGateway.php:877
 msgid "Invoice became invalid."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:625
+#: src/Gateway/AbstractGateway.php:883
 msgid "Invoice expired but was paid partially, please check."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:628
+#: src/Gateway/AbstractGateway.php:886
 msgid "Invoice expired."
 msgstr ""
 
 #. translators: %s: BTCPay invoice ID.
-#: src/Gateway/AbstractGateway.php:644
+#: src/Gateway/AbstractGateway.php:902
 #, php-format
 msgid "InvoiceSettled webhook received, but BTCPay invoice %s could not be verified. The order was not marked as paid. Please retry the webhook or check the invoice manually."
 msgstr ""
 
 #. translators: 1: BTCPay invoice ID, 2: Invoice status, 3: Additional invoice status.
-#: src/Gateway/AbstractGateway.php:672
+#: src/Gateway/AbstractGateway.php:935
 #, php-format
 msgid "InvoiceSettled webhook received, but BTCPay invoice %1$s has status %2$s (%3$s). The order was not marked as paid. Please check the invoice manually."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:683
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:954
+#, php-format
+msgid "InvoiceSettled webhook received, but the settled BTCPay invoice %s does not match the current order total or currency (the order may have been changed after the invoice was created). The order was not marked as paid. Please check the invoice manually."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:974
+#, php-format
+msgid "Settlement of BTCPay invoice %s received, but the order is already paid. The order status was not changed."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:987
 msgid "Invoice payment settled but was overpaid."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:686
+#: src/Gateway/AbstractGateway.php:990
 msgid "Invoice payment settled."
 msgstr ""
 
-#: src/Gateway/AbstractGateway.php:730
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:1059
+#, php-format
+msgid "The BTCPay invoice %s no longer matches the current order total (the order may have been changed after the invoice was created), but it could not be invalidated automatically and is still payable. Please check it manually to avoid double payments."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:1066
+#: src/Gateway/AbstractGateway.php:1091
+msgid "We could not invalidate your previous BTCPay invoice. Please try again or contact us if the problem persists."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:1069
+msgid "The BTCPay invoice amount no longer matches the current order total (the order may have been changed after the invoice was created). The old invoice was invalidated and a new one will be created."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:1086
 msgid "BTCPay invoice manually set to invalid because customer went back to checkout and changed payment gateway."
+msgstr ""
+
+#: src/Gateway/AbstractGateway.php:1106
+msgid "We could not verify your existing BTCPay invoice. Please try again or contact us if the problem persists."
+msgstr ""
+
+#. translators: %s: BTCPay invoice ID.
+#: src/Gateway/AbstractGateway.php:1350
+#, php-format
+msgid "Payment was made on a superseded BTCPay invoice. The current invoice %s could not be invalidated automatically and is still payable. Please check it manually to avoid double payments."
 msgstr ""
 
 #: src/Gateway/DefaultGateway.php:22
@@ -607,8 +726,16 @@ msgstr ""
 msgid "This will override the default btcpay payment method (defaults to all supported by BTCPay Server) and enforce to tokens of type \"payment\". This is useful if you have enabled separate payment gateways and want full control on what is available on BTCPay Server payment page."
 msgstr ""
 
-#: src/Helper/OrderReturn.php:118
-msgid "Not found."
+#: src/Helper/OrderReturn.php:250
+msgid "Order information"
+msgstr ""
+
+#: src/Helper/OrderReturn.php:253
+msgid "This link has expired or cannot be opened in this browser. If you have an account, please log in to view your orders. If you checked out as a guest, please refer to your order confirmation email or contact the store for help."
+msgstr ""
+
+#: src/Helper/OrderReturn.php:259
+msgid "Log in to your account"
 msgstr ""
 
 #: src/Helper/OrderStates.php:36
