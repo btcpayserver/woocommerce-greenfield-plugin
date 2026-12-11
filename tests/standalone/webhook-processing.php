@@ -717,6 +717,26 @@ namespace {
 	checkSame(503, $result['response'], 'Repeat settlement of the recorded invoice still requests redelivery on verification failure');
 	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Failed repeat settlement is not remembered');
 
+	// Review round 4: a repeat settlement of the recorded invoice on an already-paid
+	// order must not downgrade the status (completed -> processing via
+	// payment_complete) or re-run the settled status mapping.
+	foreach (['completed', 'refunded'] as $paidStatus) {
+		$result = requestWebhook([
+			'order' => ['status' => $paidStatus, 'meta' => [
+				'BTCPay_id' => 'invoice-a',
+				'BTCPay_payment_settled' => '1',
+				'BTCPay_paid_invoice_id' => 'invoice-a',
+				'BTCPay_snapshot_invoice-a' => '100.00|USD|total:100.00:USD',
+			]],
+			'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-repeat-' . $paidStatus],
+			'invoice' => ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'],
+		]);
+		checkSame(200, $result['response'], 'Repeat settlement of a ' . $paidStatus . ' order is acknowledged');
+		checkSame($paidStatus, $result['order']['status'], 'Repeat settlement does not downgrade the ' . $paidStatus . ' status');
+		checkSame(0, $result['order']['completions'], 'Repeat settlement does not re-run payment_complete for a ' . $paidStatus . ' order');
+		checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Repeat settlement keeps the payment reference');
+	}
+
 	// P1-1: the snapshot basis is captured BEFORE the invoice creation request, so a
 	// concurrent order change during the API call cannot store a mismatched basis.
 	WebhookTestState::$options = [

@@ -802,18 +802,32 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 						$this->adoptPaidInvoice($order, $webhookData->invoiceId, $paidLateInvoice->getData());
 
 						Logger::debug('Invoice fully paid.');
-						// Persist the settlement evidence for the paid-order guard and the
-						// immutable payment reference for double-payment detection.
-						$order->update_meta_data('BTCPay_payment_settled', '1');
-						$this->rememberPaidInvoice($order, $webhookData->invoiceId);
-						$order->save();
-						$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::EXPIRED_PAID_LATE]);
-						$order->add_order_note(__('Invoice fully settled after invoice was already expired. Needs manual checking.', 'btcpay-greenfield-for-woocommerce'));
-						//$order->payment_complete();
-					} elseif ($orderIsExpiredMapped) {
+						if ($order->has_status($paidStatuses)) {
+							// Already paid (e.g. a redelivery after manual completion): never
+							// downgrade the status via the paid-late mapping.
+							$order->add_order_note(
+								sprintf(
+									/* translators: %s: BTCPay invoice ID. */
+									__('BTCPay invoice %s settled fully, but the order is already paid. The order status was not changed.', 'btcpay-greenfield-for-woocommerce'),
+									$webhookData->invoiceId
+								)
+							);
+						} else {
+							// Persist the settlement evidence for the paid-order guard and the
+							// immutable payment reference for double-payment detection.
+							$order->update_meta_data('BTCPay_payment_settled', '1');
+							$this->rememberPaidInvoice($order, $webhookData->invoiceId);
+							$order->save();
+							$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::EXPIRED_PAID_LATE]);
+							$order->add_order_note(__('Invoice fully settled after invoice was already expired. Needs manual checking.', 'btcpay-greenfield-for-woocommerce'));
+							//$order->payment_complete();
+						}
+					} elseif ($orderIsExpiredMapped && !$order->has_status($paidStatuses)) {
 						Logger::debug('Invoice NOT fully paid.');
 						$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::EXPIRED_PAID_PARTIAL]);
 						$order->add_order_note(__('(Partial) payment settled but invoice not settled yet (could be more transactions incoming). Needs manual checking.', 'btcpay-greenfield-for-woocommerce'));
+					} elseif ($orderIsExpiredMapped) {
+						$order->add_order_note(__('(Partial) payment settled but invoice not settled yet. The order is already paid, so the status was not changed.', 'btcpay-greenfield-for-woocommerce'));
 					} else {
 						// Partial payment on a superseded invoice while a replacement is
 						// active: the replacement stays payable, only document the money
@@ -937,18 +951,33 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				// that actually carries the funds, and invalidate the still-payable one.
 				$this->adoptPaidInvoice($order, $webhookData->invoiceId, $invoice->getData());
 
-				$order->payment_complete();
-				// Persist the settlement evidence for the paid-order guard and the
-				// immutable payment reference for double-payment detection.
-				$order->update_meta_data('BTCPay_payment_settled', '1');
-				$this->rememberPaidInvoice($order, $webhookData->invoiceId);
-				$order->save();
-				if ($invoiceIsOverpaid) {
-					$order->add_order_note(__('Invoice payment settled but was overpaid.', 'btcpay-greenfield-for-woocommerce'));
-					$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::SETTLED_PAID_OVER]);
+				if ($order->has_status($paidStatuses)) {
+					// A repeat settlement of the recorded invoice on an already-paid order
+					// must not downgrade the status (payment_complete() would re-fire the
+					// payment hooks and can move completed/refunded orders back to
+					// processing) or re-run the configured settled mapping.
+					$order->add_order_note(
+						sprintf(
+							/* translators: %s: BTCPay invoice ID. */
+							__('Settlement of BTCPay invoice %s received, but the order is already paid. The order status was not changed.', 'btcpay-greenfield-for-woocommerce'),
+							$webhookData->invoiceId
+						)
+					);
+					Logger::debug('Order ' . $order->get_id() . ' is already paid; repeat settlement of invoice ' . $webhookData->invoiceId . ' did not change the order.');
 				} else {
-					$order->add_order_note(__('Invoice payment settled.', 'btcpay-greenfield-for-woocommerce'));
-					$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::SETTLED]);
+					$order->payment_complete();
+					// Persist the settlement evidence for the paid-order guard and the
+					// immutable payment reference for double-payment detection.
+					$order->update_meta_data('BTCPay_payment_settled', '1');
+					$this->rememberPaidInvoice($order, $webhookData->invoiceId);
+					$order->save();
+					if ($invoiceIsOverpaid) {
+						$order->add_order_note(__('Invoice payment settled but was overpaid.', 'btcpay-greenfield-for-woocommerce'));
+						$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::SETTLED_PAID_OVER]);
+					} else {
+						$order->add_order_note(__('Invoice payment settled.', 'btcpay-greenfield-for-woocommerce'));
+						$this->updateWCOrderStatus($order, $configuredOrderStates[OrderStates::SETTLED]);
+					}
 				}
 
 				// Store payment data (exchange rate, address).

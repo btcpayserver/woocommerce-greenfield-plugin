@@ -406,6 +406,19 @@ $tests['connection change with a missing secret parameter is rejected'] = static
 	checkPreserved($before);
 	checkRequests([]);
 };
+// Review round 4: the rotation checkbox must work on a connection change even when
+// the prefilled field resubmits the old secret (the error message promises rotation
+// as an alternative to entering a new secret).
+$tests['connection change with rotation replaces the manual webhook despite the prefilled secret'] = static function ($settings) {
+	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
+	$_POST['btcpay_gf_url'] = 'https://other.example';
+	$_POST['btcpay_gf_whsecret'] = OLD_SECRET;
+	$_POST['btcpay_gf_regenerate_webhook'] = 'yes';
+	$settings->save();
+	check(CurlClient::$createdWebhook, get_option('btcpay_gf_webhook'), 'Rotation registers an automatic webhook on the new connection');
+	check(1, WebhookTestState::$saves, 'Connection and rotated webhook save');
+	checkRequests(['POST']);
+};
 $tests['connection change keeps a manual webhook when a new secret is entered'] = static function ($settings) {
 	WebhookTestState::$options['btcpay_gf_webhook'] = ['id' => 'manual', 'secret' => OLD_SECRET, 'url' => 'manual'];
 	$_POST['btcpay_gf_url'] = 'https://other.example';
