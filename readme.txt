@@ -5,7 +5,7 @@ Tags: Bitcoin, Lightning Network, BTCPay Server, WooCommerce, payment gateway
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 2.8.9
+Stable tag: 2.8.10
 License: MIT
 License URI: https://github.com/btcpayserver/woocommerce-greenfield-plugin/blob/master/license.txt
 
@@ -113,6 +113,10 @@ You'll find extensive documentation and answers to many of your questions on [BT
 
 == Upgrade Notice ==
 
+= 2.8.10 =
+
+Security hardening release. The BTCPay connection settings (URL, API key, store ID, webhook secret) are now only visible and editable to administrators (`manage_options`) — shop managers keep the general settings but lose access to the connection fields. Settled invoices are verified against the order total and currency before an order is marked as paid, and unexpected webhook processing errors return HTTP 503 so BTCPay Server retries them. Changing the BTCPay connection while a manual webhook secret is stored now requires entering the new secret or using the rotation checkbox. "Protect order status" is enabled by default and works as documented again; if you rely on expired/invalid invoices cancelling unconfirmed orders (e.g. Processing mapped to processing), disable it.
+
 = 2.8.9 =
 
 Fix invoice creation for additional payment methods: payment method IDs derived from hyphenated methods (e.g. USDC-FLINT) were sent with an underscore, which the invoice API rejects for anything but the default methods ("Invalid PaymentMethodId").
@@ -134,6 +138,23 @@ Security hardening and webhook reliability fixes, including retries when settled
 * Improvement: Allow order return link to be valid 24h, handle expired links gracefully.
 
 == Changelog ==
+
+= 2.8.10 :: 2026-12-15 =
+
+* Security: Restrict the BTCPay connection settings (URL, API key, store ID, webhook secret, setup wizard) to administrators (`manage_options`). Shop managers can no longer view or edit the connection settings; previously the pre-filled API key and webhook secret were readable from the settings HTML. (#102)
+* Security: Verify settled invoices against the order total and currency (per-invoice creation snapshot) before marking an order as paid. Payments for a stale invoice that no longer matches the edited order no longer complete the order.
+* Security: Require a new webhook secret or the explicit rotation checkbox when the BTCPay connection changes while a manual webhook secret is stored; resubmitting the old secret no longer carries it over to the new server/store.
+* Security: Validate the submitted server URL and API key against BTCPay `server/info`; a blank API key field keeps the stored key.
+* Security: Reject webhook requests larger than 256 KiB with HTTP 413 before reading or authenticating them.
+* Security: Handle late and superseded invoices safely: lifecycle events of replaced invoices are ignored, money arriving on a replaced invoice is verified and adopted, and the replacement invoice is invalidated (checkout aborts if invalidation fails). Settlements of a different invoice on an already-paid order are documented as double payments and never overwrite the payment reference.
+* Fix: Repeat settlements of the recorded invoice no longer downgrade completed or refunded orders back to processing; unpaid orders still complete when the payment settles (e.g. paid-late).
+* Fix: Return HTTP 503 for unexpected webhook processing errors so BTCPay Server redelivers the event instead of silently succeeding.
+* Fix: "Protect order status" works as documented again (default enabled) and protects processing, completed, refunded and configured settled statuses, including overlapping order-state mappings; when disabled, expired/invalid invoices can cancel unconfirmed orders again.
+* Fix: Saved order-state mappings are merged with the defaults per key; invalid mapping values request redelivery instead of being silently dropped.
+* Fix: An API error during checkout no longer creates a second payable invoice; `markInvoiceInvalid()` failures abort checkout and are reported.
+* Fix: Accept manually marked (`Marked`) settlements and legacy invoices without an additional status; `PaidLate` stays rejected.
+* Fix: Defer admin notifications to `admin_init` to fix the WordPress 6.7 `_load_textdomain_just_in_time` notice.
+* Maintenance: Update npm dependencies and bump `@wordpress/scripts` to v37 (build toolchain only; compiled assets unchanged). (#101)
 
 = 2.8.9 :: 2026-11-15 =
 
