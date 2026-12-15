@@ -31,7 +31,9 @@ function get_transient($key) {
 	return $entry && $entry[1] > $GLOBALS['setup_now'] ? $entry[0] : false;
 }
 function wp_verify_nonce($nonce, $action) { return $nonce === 'test-nonce'; }
-function current_user_can($capability) { return $capability === 'manage_options'; }
+if (!function_exists('current_user_can')) {
+	function current_user_can($capability) { return $capability === 'manage_options'; }
+}
 function home_url($path) { return 'https://shop.example' . $path; }
 function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
 function wp_send_json_success($data) {

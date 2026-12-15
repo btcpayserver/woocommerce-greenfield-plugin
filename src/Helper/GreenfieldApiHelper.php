@@ -116,8 +116,13 @@ class GreenfieldApiHelper {
 		return $pendingSetup['url'];
 	}
 
-	public static function getServerInfo(): ?ServerInfo {
-		if ($config = self::getConfig()) {
+	public static function getServerInfo(?string $url = null, ?string $apiKey = null): ?ServerInfo {
+		if ($url !== null && $apiKey !== null) {
+			$config = ['url' => rtrim($url, '/'), 'api_key' => $apiKey];
+		} else {
+			$config = self::getConfig();
+		}
+		if ($config) {
 			try {
 				$client = new Server( $config['url'], $config['api_key'] );
 				return $client->getInfo();
@@ -236,6 +241,10 @@ class GreenfieldApiHelper {
 
 	/**
 	 * Checks if a given invoice id has status of fully paid (settled) or paid late.
+	 *
+	 * @deprecated Kept for backward compatibility with code using this public helper.
+	 *             Payment-critical decisions should fetch the invoice themselves and
+	 *             distinguish API failures from a genuinely unpaid invoice.
 	 */
 	public static function invoiceIsFullyPaid(string $invoiceId): bool {
 		if ($config = self::getConfig()) {

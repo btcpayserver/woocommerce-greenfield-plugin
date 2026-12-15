@@ -46,6 +46,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				'BTCPayOrderStatesWarning',
 				[
 					'warningText' => __('Warning: Changing this from the default "On hold" while "Protect order status" is enabled is not recommended as it could have unintended side effects. <a href="https://docs.btcpayserver.org/FAQ/Integrations/#overriding-the-paid-payment-status" target="_blank">Learn more</a>.', 'btcpay-greenfield-for-woocommerce'),
+					'protectWarningText' => __('Warning: "Protect order status" is disabled. Webhook events can change order statuses even for paid orders (e.g. move a paid order back to cancelled). BTCPay settlement evidence and payment integrity checks still protect orders from replayed or stale events.', 'btcpay-greenfield-for-woocommerce'),
 				]
 			);
 
@@ -117,23 +118,15 @@ class GlobalSettings extends \WC_Settings_Page {
 			$whStatus = '<p class="btcpay-connection-success">' . _x('Webhook setup manually with webhook secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce') . ' ID: ' . esc_html($whId) . '</p>';
 		}
 
-		return [
-			// Section connection.
-			'title_connection' => [
-				'title' => esc_html_x(
-					'Connection settings',
-					'global_settings',
-					'btcpay-greenfield-for-woocommerce'
-				),
-				'type' => 'title',
-				'desc' => sprintf(
-					/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
-					_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
-					BTCPAYSERVER_VERSION,
-					PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
-				),
-				'id' => 'btcpay_gf_connection'
-			],
+		// Connection credentials (URL, API key, store ID, webhook secret) are
+		// administrator-only, matching the setup wizard's AJAX endpoint which requires
+		// manage_options. Users with only manage_woocommerce (e.g. Shop Managers) must not
+		// be able to read or replace the connection settings: the API key and webhook
+		// secret are rendered into the form HTML and whoever holds them can redirect
+		// customer payments to another BTCPay Server.
+		$canManageConnection = current_user_can('manage_options');
+
+		$connectionFields = [
 			'url' => [
 				'title' => esc_html_x(
 					'BTCPay Server URL',
@@ -156,7 +149,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				'title'       => esc_html_x( 'Setup status', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type'  => 'custom_markup',
 				'markup'  => $setupStatus,
-				'id'    => 'btcpay_gf_status'
+				'id' => 'btcpay_gf_status'
 			],
 			'connection_details' => [
 				'title' => __( 'Advanced settings', 'btcpay-greenfield-for-woocommerce' ),
@@ -168,8 +161,9 @@ class GlobalSettings extends \WC_Settings_Page {
 			'api_key' => [
 				'title'       => esc_html_x( 'BTCPay API Key', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type'        => 'password',
-				'desc' => _x( 'Your BTCPay API Key. If you do not have any yet use the setup wizard above.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'desc' => _x( 'Your BTCPay API Key. Leave blank to keep the stored key. If you do not have one yet, use the setup wizard above.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'default'     => '',
+				'custom_attributes' => ['autocomplete' => 'new-password'],
 				'id' => 'btcpay_gf_api_key'
 			],
 			'store_id' => [
@@ -182,7 +176,7 @@ class GlobalSettings extends \WC_Settings_Page {
 			'whsecret' => [
 				'title' => esc_html_x( 'Webhook secret (optional)', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type' => 'password',
-				'desc' => _x( 'Leave the existing secret unchanged to keep the current webhook. Clear it to create a new webhook automatically on save. For manual setup, copy the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'desc' => _x( 'Leave blank to keep the current webhook secret. For manual setup, enter the exact secret from BTCPay Server (at least 16 characters for a new secret). Use a randomly generated secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'desc_tip' => _x( 'The BTCPay webhook endpoint can be reached here: ' . site_url() . '/wc-api/btcpaygf_default/', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'default' => '',
 				'value' => $storedWebhookSecret,
@@ -190,12 +184,57 @@ class GlobalSettings extends \WC_Settings_Page {
 				'custom_attributes' => ['autocomplete' => 'new-password'],
 				'id' => 'btcpay_gf_whsecret'
 			],
+			'regenerate_webhook' => [
+				'title' => esc_html_x( 'Rotate webhook secret', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'type' => 'checkbox',
+				'desc' => _x( 'On save, register a new webhook on BTCPay Server and replace the stored secret.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'default' => 'no',
+				'value' => 'no',
+				'is_option' => false,
+				'id' => 'btcpay_gf_regenerate_webhook'
+			],
 			'whstatus' => [
 				'title'       => esc_html_x( 'Webhook status', 'global_settings','btcpay-greenfield-for-woocommerce' ),
 				'type'  => 'custom_markup',
 				'markup'  => $whStatus,
 				'id'    => 'btcpay_gf_whstatus'
 			],
+		];
+
+		if (!$canManageConnection) {
+			$connectionFields = [
+				'status' => $connectionFields['status'],
+				'connection_admin_only' => [
+					'title' => __( 'Connection settings', 'btcpay-greenfield-for-woocommerce' ),
+					'type' => 'custom_markup',
+					'markup' => '<p class="description">' . _x( 'Only administrators can view or change the BTCPay Server connection settings. Please contact a store administrator if the connection needs to be set up or changed.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ) . '</p>',
+					'id' => 'btcpay_gf_connection_admin_only'
+				],
+				'whstatus' => $connectionFields['whstatus'],
+			];
+		}
+
+		return array_merge(
+			[
+				// Section connection.
+				'title_connection' => [
+					'title' => esc_html_x(
+						'Connection settings',
+						'global_settings',
+						'btcpay-greenfield-for-woocommerce'
+					),
+					'type' => 'title',
+					'desc' => sprintf(
+						/* translators: 1: BTCPay plugin version, 2: Current PHP major and minor version. */
+						_x( 'This plugin version is %1$s and your PHP version is %2$s. Check out our <a href="https://docs.btcpayserver.org/WooCommerce/" target="_blank">installation instructions</a>. If you need assistance, please come on our <a href="https://chat.btcpayserver.org" target="_blank">chat</a>. Thank you for using BTCPay!', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+						BTCPAYSERVER_VERSION,
+						PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION
+					),
+					'id' => 'btcpay_gf_connection'
+				],
+			],
+			$connectionFields,
+			[
 			'sectionend_connection' => [
 				'type' => 'sectionend',
 				'id' => 'btcpay_gf_connection',
@@ -235,13 +274,18 @@ class GlobalSettings extends \WC_Settings_Page {
 			],
 			'order_states' => [
 				'type' => 'order_states',
-				'id' => 'btcpay_gf_order_states'
+				'id' => 'btcpay_gf_order_states',
 			],
+			// Note: order-status protection is configurable again (see the checkbox
+			// below), but it only guards status changes for orders WITHOUT BTCPay
+			// settlement evidence. Webhook integrity (double-payment protection,
+			// payment reference, amount verification, replay protection) is always
+			// enforced regardless of this setting.
 			'protect_orders' => [
 				'title' => __( 'Protect order status', 'btcpay-greenfield-for-woocommerce' ),
 				'type' => 'checkbox',
 				'default' => 'yes',
-				'desc' => _x( 'Protects order status from changing if it is already "processing" or "completed". This will protect against orders getting cancelled via webhook if they were paid in the meantime with another payment gateway. Default is ON.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
+				'desc' => _x( 'Protects order status from being changed by webhook events if it is already in a paid status (processing, completed or refunded), e.g. when the status was set manually or by another payment gateway. Payment integrity checks (double-payment protection, amount verification and replay protection) always stay enabled. Default is ON.', 'global_settings', 'btcpay-greenfield-for-woocommerce' ),
 				'id' => 'btcpay_gf_protect_order_status'
 			],
 			'modal_checkout' => [
@@ -287,16 +331,46 @@ class GlobalSettings extends \WC_Settings_Page {
 				'type' => 'sectionend',
 				'id' => 'btcpay_gf',
 			],
-		];
+			]
+		);
 	}
 
 	/**
 	 * On saving the settings form make sure to check if the API key works and register a webhook if needed.
 	 */
 	public function save() {
-		// If we have url, storeID and apiKey we want to check if the api key works and register a webhook.
+		// If we have url, storeID and apiKey we want to check if the api key works and register a webhook if needed.
 		Logger::debug('Saving GlobalSettings.');
-		if ( $this->hasNeededApiCredentials() ) {
+
+		// The connection credentials (URL, API key, store ID, webhook secret) are
+		// administrator-only, matching the setup wizard's manage_options check. Users
+		// with only manage_woocommerce may save the general settings, but any connection
+		// fields in the posted data are pinned to their stored values so a crafted or
+		// stale form submission cannot read, replace or disconnect the connection.
+		$canManageConnection = current_user_can('manage_options');
+
+		if (!$canManageConnection) {
+			foreach (['btcpay_gf_url', 'btcpay_gf_api_key', 'btcpay_gf_store_id'] as $connectionField) {
+				$storedValue = get_option($connectionField, null);
+				if ($storedValue !== null && $storedValue !== false) {
+					$_POST[$connectionField] = $storedValue;
+				} else {
+					unset($_POST[$connectionField]);
+				}
+			}
+			// Never accept a webhook secret change from a non-admin save.
+			unset($_POST['btcpay_gf_whsecret']);
+			Logger::debug('Connection settings changes ignored because the user cannot manage BTCPay connection options.');
+		} elseif (
+			array_key_exists('btcpay_gf_api_key', $_POST) &&
+			sanitize_text_field(wp_unslash($_POST['btcpay_gf_api_key'])) === ''
+		) {
+			// The password field is empty by design; keep the stored key unless a
+			// replacement was explicitly entered.
+			$_POST['btcpay_gf_api_key'] = get_option('btcpay_gf_api_key', '');
+		}
+
+		if ( $canManageConnection && $this->hasNeededApiCredentials() ) {
 			// Check if api key works for this store.
 			$apiUrl  = esc_url_raw( wp_unslash( $_POST['btcpay_gf_url'] ) );
 			$apiKey  = sanitize_text_field( wp_unslash( $_POST['btcpay_gf_api_key'] ) );
@@ -331,7 +405,7 @@ class GlobalSettings extends \WC_Settings_Page {
 				}
 
 				// Check server info and sync status.
-				if ($serverInfo = GreenfieldApiHelper::getServerInfo()) {
+				if ($serverInfo = GreenfieldApiHelper::getServerInfo($apiUrl, $apiKey)) {
 					Logger::debug( 'Serverinfo: ' . print_r( $serverInfo, true ), true );
 
 					// Show/log notice if the node is not fully synced yet and no invoice creation is possible.
@@ -390,10 +464,13 @@ class GlobalSettings extends \WC_Settings_Page {
 				return;
 			}
 
-		} else {
+		} elseif ( $canManageConnection ) {
 			$messageNotConnecting = 'Did not try to connect to BTCPay Server API because one of the required information was missing: URL, key or storeID';
 			Notice::addNotice('warning', $messageNotConnecting);
 			Logger::debug($messageNotConnecting);
+		} else {
+			// Non-admin saves keep the stored connection as-is; the general settings
+			// below still persist normally.
 		}
 
 		// If Sats-Mode enabled but bcmath missing show notice and delete the setting.
@@ -420,8 +497,37 @@ class GlobalSettings extends \WC_Settings_Page {
 		$storedWebhookSecret = GreenfieldApiWebhook::isUsableSecret($storedWebhook['secret'] ?? null)
 			? $storedWebhook['secret']
 			: '';
+		// The stored options are still the previous connection at this point
+		// (parent::save() runs later), so this detects a server/store change.
+		$connectionChanged =
+			rtrim((string) get_option('btcpay_gf_url', ''), '/') !== rtrim($apiUrl, '/') ||
+			(string) get_option('btcpay_gf_store_id', '') !== $storeId;
 		$webhookSecretWasSubmitted = array_key_exists('btcpay_gf_whsecret', $_POST);
 		$submittedSecret = $webhookSecretWasSubmitted ? wp_unslash($_POST['btcpay_gf_whsecret']) : $storedWebhookSecret;
+		$rotateWebhook = false;
+		if (isset($_POST['btcpay_gf_regenerate_webhook'])) {
+			$rotateWebhook = sanitize_text_field(wp_unslash($_POST['btcpay_gf_regenerate_webhook'])) === 'yes';
+		}
+		// A blank password field means "keep", including for a manual setup. Rotation
+		// is a separate, deliberate action so merely saving other settings cannot
+		// replace a working signing secret.
+		if ($submittedSecret === '' && !$rotateWebhook) {
+			$submittedSecret = $storedWebhookSecret;
+		}
+		// The stored manual secret signs the previous server/store. Resubmitting it
+		// (prefilled field, blank field or a missing POST parameter) must not carry
+		// it over to the new connection, where webhook processing would fail
+		// silently while checkout keeps working. A NEW secret (or the rotation
+		// checkbox) is required for the new connection.
+		if (
+			$connectionChanged &&
+			($storedWebhook['id'] ?? '') === 'manual' &&
+			$submittedSecret === $storedWebhookSecret &&
+			!$rotateWebhook
+		) {
+			\WC_Admin_Settings::add_error(__('You changed the BTCPay connection, but the manually configured webhook secret belongs to the previous server or store. Enter the webhook secret of the new connection (or use the webhook rotation checkbox to register a new webhook automatically) and save again. Settings were not saved.', 'btcpay-greenfield-for-woocommerce'));
+			return false;
+		}
 
 		// Signing secrets are opaque: sanitizing or trimming them changes the signature.
 		if (!is_string($submittedSecret) || ($submittedSecret !== '' && !GreenfieldApiWebhook::isUsableSecret($submittedSecret))) {
@@ -436,8 +542,8 @@ class GlobalSettings extends \WC_Settings_Page {
 			return false;
 		}
 
-		$regenerateWebhook = $webhookSecretWasSubmitted && $submittedSecret === '' && !empty($storedWebhook['id']);
-		$manualWhSecret = ($storedWebhook['id'] ?? '') === 'manual' ? $submittedSecret : null;
+		$regenerateWebhook = $rotateWebhook;
+		$manualWhSecret = !$regenerateWebhook && ($storedWebhook['id'] ?? '') === 'manual' ? $submittedSecret : null;
 
 		try {
 			if ($secretChanged) {

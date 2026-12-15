@@ -64,12 +64,21 @@ class BTCPayServerWCPlugin {
 			);
 			add_action( 'wp_ajax_handle_ajax_api_url', [$this, 'processAjaxApiUrl'] );
 
-			$this->dependenciesNotification();
-			$this->legacyPluginNotification();
-			$this->notConfiguredNotification();
-			$this->submitReviewNotification();
-			$this->debugNotification();
+			// Notifications run on admin_init so translation loading is not triggered
+			// while the plugin is still being loaded (WP 6.7 _load_textdomain_just_in_time).
+			add_action('admin_init', [$this, 'registerAdminNotifications']);
 		}
+	}
+
+	/**
+	 * Registers the admin dashboard notifications.
+	 */
+	public function registerAdminNotifications(): void {
+		$this->dependenciesNotification();
+		$this->legacyPluginNotification();
+		$this->notConfiguredNotification();
+		$this->submitReviewNotification();
+		$this->debugNotification();
 	}
 
 	public function includes(): void {
