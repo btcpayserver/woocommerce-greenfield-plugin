@@ -676,13 +676,29 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				$earlyLifecycleStatuses[] = str_replace('wc-', '', $mappedStatus);
 			}
 		}
+		$settledMappedStatuses = [];
 		foreach ([OrderStates::SETTLED, OrderStates::SETTLED_PAID_OVER, OrderStates::EXPIRED_PAID_LATE] as $paidState) {
 			$mappedStatus = (string) $configuredOrderStates[$paidState];
 			if ($mappedStatus !== OrderStates::IGNORE) {
-				$paidStatuses[] = str_replace('wc-', '', $mappedStatus);
+				$settledMappedStatuses[] = str_replace('wc-', '', $mappedStatus);
 			}
 		}
-		$paidStatuses = array_values(array_unique(array_diff($paidStatuses, $earlyLifecycleStatuses)));
+		// Payment-proof set: statuses that count as "paid" for the money guard and
+		// the repeat-settlement checks. A status alone is no proof of payment when a
+		// pre-settlement event maps to it too, so overlapping statuses are excluded.
+		$paidStatuses = array_values(array_unique(array_diff(
+			array_merge(['processing', 'completed', 'refunded'], $settledMappedStatuses),
+			$earlyLifecycleStatuses
+		)));
+		// Protected set for the configurable "Protect order status" option: with the
+		// option enabled, the master guard semantics apply — processing/completed/
+		// refunded and all configured settled statuses are protected even when one
+		// of them also serves as an early-lifecycle mapping. The option exists to opt
+		// out of exactly this protection (PR #65 workflow).
+		$protectedStatuses = array_values(array_unique(array_merge(
+			['processing', 'completed', 'refunded'],
+			$settledMappedStatuses
+		)));
 		$orderPaymentWasSettled = (string) $order->get_meta('BTCPay_payment_settled') === '1';
 
 		// Lifecycle events on paid orders:
@@ -695,7 +711,7 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 		//   InvoiceExpired/Invalid cancel unconfirmed orders, see PR #65).
 		if (
 			in_array($webhookData->type, ['InvoiceReceivedPayment', 'InvoiceProcessing', 'InvoiceExpired', 'InvoiceInvalid'], true) &&
-			($orderPaymentWasSettled || ($protectOrders && $order->has_status($paidStatuses)))
+			($orderPaymentWasSettled || ($protectOrders && $order->has_status($protectedStatuses)))
 		) {
 			$note = sprintf(
 				/* translators: %s: BTCPay webhook event type. */

@@ -422,6 +422,47 @@ namespace {
 	checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Payment reference stays immutable with disabled protection');
 	checkSame(1, count($result['order']['notes']), 'Double payment with disabled protection adds a reconciliation note');
 
+	// Review round 6: overlapping mappings (Processing -> processing, the PR #65
+	// configuration). With protection ENABLED the master guard semantics apply — the
+	// status is still protected even though it doubles as an early-lifecycle status.
+	$overlap = ['Processing' => 'wc-processing'];
+	$result = requestWebhook([
+		'order' => ['status' => 'processing'],
+		'orderStates' => $overlap,
+		'protect' => 'yes',
+		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-exp-overlap-protected'],
+	]);
+	checkSame(200, $result['response'], 'Overlap mapping with enabled protection stays acknowledged');
+	checkSame('processing', $result['order']['status'], 'Enabled protection keeps an overlapped processing status protected');
+	checkSame(1, count($result['order']['notes']), 'Overlap mapping with enabled protection adds the paid-order note');
+
+	// With protection DISABLED the same overlapping configuration lets InvoiceExpired
+	// cancel the order (PR #65 workflow).
+	$result = requestWebhook([
+		'order' => ['status' => 'processing'],
+		'orderStates' => $overlap,
+		'protect' => 'no',
+		'payload' => ['type' => 'InvoiceExpired', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-exp-overlap-unprotected'],
+	]);
+	checkSame(200, $result['response'], 'Overlap mapping with disabled protection is acknowledged');
+	checkSame('cancelled', $result['order']['status'], 'Disabled protection lets InvoiceExpired cancel an overlapped processing status');
+
+	// The money path is unaffected by the overlap: the status alone is no payment
+	// proof, so a settlement of the recorded invoice is processed normally (not
+	// short-circuited as a double payment): invoice verified, settlement evidence
+	// stored and the payment reference recorded.
+	$result = requestWebhook([
+		'order' => ['status' => 'processing'],
+		'orderStates' => $overlap,
+		'protect' => 'yes',
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-settled-overlap'],
+	]);
+	checkSame(200, $result['response'], 'Settlement with overlapping mapping is acknowledged');
+	checkSame(2, count($result['requests']), 'Settlement with overlapping mapping verifies the invoice instead of treating it as a double payment');
+	checkSame(['Invoice payment settled.'], $result['order']['notes'], 'Settlement with overlapping mapping follows the regular settlement note');
+	checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Settlement with overlapping mapping records the payment reference');
+	checkSame('1', $result['order']['meta']['BTCPay_payment_settled'] ?? null, 'Settlement with overlapping mapping stores the settlement marker');
+
 	// MEDIUM-04: webhooks for a superseded invoice still resolve the order; only
 	// money-arriving events act on it, lifecycle events are ignored.
 	$formerOrder = ['meta' => ['BTCPay_id' => 'invoice-b', 'BTCPay_former_id' => 'invoice-a']];
