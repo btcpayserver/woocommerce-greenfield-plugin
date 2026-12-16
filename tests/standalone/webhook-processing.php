@@ -123,10 +123,23 @@ namespace {
 		public function get_quantity() { return $this->quantity; }
 	}
 	class WebhookProcessingGateway extends AbstractGateway {
+		/** Test seam: simulates another request holding the delivery claim. */
+		public static bool $claimBusy = false;
+		public static array $deliveryClaims = [];
 		public function __construct() { $this->apiHelper = new GreenfieldApiHelper(); }
 		public function getPaymentMethods(): array { return ['BTC']; }
 		// Wp/Payment gateway setting access is not under test.
 		public function get_option($key, $default = false) { return $default; }
+		protected function claimWebhookDelivery(int $orderId, string $deliveryId): bool {
+			if (self::$claimBusy) {
+				return false;
+			}
+			self::$deliveryClaims[] = $orderId . ':' . $deliveryId;
+			return true;
+		}
+		protected function releaseWebhookDeliveryClaim(int $orderId, string $deliveryId): void {
+			self::$deliveryClaims = array_values(array_diff(self::$deliveryClaims, [$orderId . ':' . $deliveryId]));
+		}
 	}
 	class LegacyPromotionGateway extends WebhookProcessingGateway {
 		public function __construct() {
@@ -177,6 +190,7 @@ namespace {
 			'headerReads' => WebhookProcessingState::$headerReads,
 			'orderLookups' => WebhookProcessingState::$orderLookups,
 			'responseHeaders' => WebhookProcessingState::$responseHeaders,
+			'claims' => WebhookProcessingGateway::$deliveryClaims,
 		], JSON_THROW_ON_ERROR);
 		exit;
 	}
@@ -219,6 +233,8 @@ namespace {
 			WebhookTestState::$options['btcpay_gf_order_states'] = $fixture['orderStates'];
 		}
 		\BtcpayTestPaymentGateways::$gateways = ['btcpaygf_btc_ln' => new LegacyPromotionGateway()];
+		WebhookProcessingGateway::$claimBusy = $fixture['claimBusy'] ?? false;
+		WebhookProcessingGateway::$deliveryClaims = [];
 		CurlClient::$invoiceData = $fixture['invoice'] ?? ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'];
 		CurlClient::$invoiceStatus = $fixture['apiStatus'] ?? 200;
 		CurlClient::$invoiceTimeout = $fixture['timeout'] ?? false;
@@ -818,6 +834,34 @@ namespace {
 		checkSame(0, $result['order']['completions'], 'Repeat settlement does not re-run payment_complete for a ' . $paidStatus . ' order');
 		checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Repeat settlement keeps the payment reference');
 	}
+
+	// Warden 3bepur: an in-flight request owns the delivery claim; a concurrent
+	// duplicate delivery must be acknowledged without processing it a second time.
+	$result = requestWebhook([
+		'claimBusy' => true,
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-concurrent'],
+	]);
+	checkSame(200, $result['response'], 'Concurrent duplicate delivery is acknowledged');
+	checkSame(0, $result['order']['completions'], 'Concurrent duplicate delivery does not complete payment twice');
+	checkSame([], $result['requests'], 'Concurrent duplicate delivery does not contact the API');
+	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Concurrent duplicate delivery is not marked processed by the waiting request');
+	checkSame([], $result['claims'] ?? null, 'A lost delivery claim is not recorded as owned');
+
+	// The normal processing path claims the delivery before processing.
+	$result = requestWebhook([
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-claimed'],
+	]);
+	checkSame(200, $result['response'], 'Claimed delivery is acknowledged');
+	checkSame(1, $result['order']['completions'], 'Claimed delivery completes payment');
+	checkSame(['42:delivery-claimed'], $result['claims'] ?? null, 'Processing request owns the delivery claim');
+	checkSame(['delivery-claimed'], $result['order']['meta']['BTCPay_processed_deliveries'] ?? null, 'Claimed delivery is remembered as processed');
+
+	// Legacy payloads without a delivery id cannot be claimed and still process.
+	$result = requestWebhook([
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a'],
+	]);
+	checkSame(1, $result['order']['completions'], 'Legacy delivery without id completes payment');
+	checkSame([], $result['claims'] ?? null, 'Legacy delivery without id takes no claim');
 
 	// P1-1: the snapshot basis is captured BEFORE the invoice creation request, so a
 	// concurrent order change during the API call cannot store a mismatched basis.

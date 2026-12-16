@@ -19,6 +19,7 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	const ICON_MEDIA_OPTION = 'icon_media_id';
 	const DEFAULT_DESCRIPTION = 'You will be redirected to BTCPay to complete your purchase.';
 	private const MAX_WEBHOOK_BODY_BYTES = 262144;
+	private const WEBHOOK_DELIVERY_LOCK_TTL = 300;
 	public $tokenType;
 	public $primaryPaymentMethod;
 	protected $apiHelper;
@@ -600,6 +601,23 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 					wp_send_json_success(); // return 200 OK to not mess up BTCPay queue
 				}
 
+				// Atomically claim the delivery before processing it. A concurrent duplicate
+				// delivery (e.g. BTCPay's redelivery overlapping a still-running request)
+				// loses the claim and is acknowledged without processing, so payment_complete()
+				// and the stock reduction cannot run twice (Warden 3bepur). The claim is
+				// released when the request ends (shutdown), including wp_die()/fatal exits,
+				// so failed deliveries remain retryable.
+				if ($deliveryId) {
+					$claimOrderId = (int) $orders[0]->get_id();
+					if (!$this->claimWebhookDelivery($claimOrderId, $deliveryId)) {
+						Logger::debug('Webhook delivery ' . $deliveryId . ' is already being processed by another request, skipping.');
+						wp_send_json_success(); // return 200 OK to not mess up BTCPay queue
+					}
+					register_shutdown_function(function () use ($claimOrderId, $deliveryId) {
+						$this->releaseWebhookDeliveryClaim($claimOrderId, $deliveryId);
+					});
+				}
+
 				$handled = $this->processOrderStatus($orders[0], $postData);
 
 				// Remember the delivery so it won't be processed again. Only deliveries that
@@ -1041,6 +1059,87 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 
 		$order->update_meta_data('BTCPay_processed_deliveries', $processed);
 		$order->save();
+	}
+
+	/**
+	 * Atomically claims a webhook delivery for processing. Uses an INSERT IGNORE lock
+	 * row in the options table (the same pattern as WP_Upgrader::create_lock()): the
+	 * unique option_name is the compare-and-swap, so only one concurrent request can
+	 * own a given delivery. A claim older than WEBHOOK_DELIVERY_LOCK_TTL seconds is
+	 * considered abandoned (crashed request) and is taken over once.
+	 */
+	protected function claimWebhookDelivery(int $orderId, string $deliveryId): bool {
+		global $wpdb;
+
+		if (!is_object($wpdb) || empty($wpdb->options)) {
+			// No WordPress database layer available (e.g. unit-test harness).
+			return true;
+		}
+
+		$lockName = $this->getWebhookDeliveryLockName($orderId, $deliveryId);
+		$inserted = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
+				$lockName,
+				(string) time()
+			)
+		);
+		if ($inserted) {
+			return true;
+		}
+
+		// A claim exists. Take it over only when it is stale.
+		$claimedAt = $wpdb->get_var(
+			$wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $lockName)
+		);
+		if ($claimedAt === null || (int) $claimedAt > time() - self::WEBHOOK_DELIVERY_LOCK_TTL) {
+			return false;
+		}
+
+		$deleted = $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+				$lockName,
+				(string) $claimedAt
+			)
+		);
+		if (!$deleted) {
+			return false;
+		}
+
+		$inserted = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
+				$lockName,
+				(string) time()
+			)
+		);
+
+		return (bool) $inserted;
+	}
+
+	/**
+	 * Releases the webhook delivery claim acquired by claimWebhookDelivery().
+	 */
+	protected function releaseWebhookDeliveryClaim(int $orderId, string $deliveryId): void {
+		global $wpdb;
+
+		if (!is_object($wpdb) || empty($wpdb->options)) {
+			return;
+		}
+
+		$wpdb->delete(
+			$wpdb->options,
+			['option_name' => $this->getWebhookDeliveryLockName($orderId, $deliveryId)],
+			['%s']
+		);
+	}
+
+	/**
+	 * Options-table row name used as the delivery claim for this order + delivery.
+	 */
+	protected function getWebhookDeliveryLockName(int $orderId, string $deliveryId): string {
+		return 'btcpay_gf_whdl_' . hash('sha256', $orderId . '|' . $deliveryId);
 	}
 
 	/**

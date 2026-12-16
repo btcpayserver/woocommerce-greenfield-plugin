@@ -581,6 +581,17 @@ add_action( 'template_redirect', function() {
 		exit;
 	};
 
+	$apiKey = isset($_POST['apiKey']) && is_string($_POST['apiKey'])
+		? sanitize_text_field(wp_unslash($_POST['apiKey']))
+		: '';
+	// Validate that an API key was submitted before consuming the one-time setup
+	// state: an empty/invalid callback must not burn the state the legitimate
+	// BTCPay callback is about to use (Warden 1knlk69).
+	if ($apiKey === '') {
+		Notice::addNotice('error', __('No API key received. Please start the setup wizard again.', 'btcpay-greenfield-for-woocommerce'));
+		$redirectToSettings();
+	}
+
 	$state = isset($_GET['state']) && is_string($_GET['state'])
 		? sanitize_text_field(wp_unslash($_GET['state']))
 		: null;
@@ -589,14 +600,6 @@ add_action( 'template_redirect', function() {
 		$messageAbort = __('Invalid or expired API setup request. Please start the setup wizard again.', 'btcpay-greenfield-for-woocommerce');
 		Logger::debug($messageAbort, true);
 		Notice::addNotice('error', $messageAbort);
-		$redirectToSettings();
-	}
-
-	$apiKey = isset($_POST['apiKey']) && is_string($_POST['apiKey'])
-		? sanitize_text_field(wp_unslash($_POST['apiKey']))
-		: '';
-	if ($apiKey === '') {
-		Notice::addNotice('error', __('No API key received. Please start the setup wizard again.', 'btcpay-greenfield-for-woocommerce'));
 		$redirectToSettings();
 	}
 

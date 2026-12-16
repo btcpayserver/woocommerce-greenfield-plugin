@@ -111,7 +111,13 @@ class GreenfieldApiHelper {
 			return null;
 		}
 
-		delete_transient(self::API_SETUP_TRANSIENT);
+		// The transient delete is the single-use claim: only the request whose
+		// delete actually removes the transient may proceed. A concurrent callback
+		// with the same state gets false here (the option row is already gone) and
+		// is rejected instead of reusing the one-time state (Warden 44jdk8).
+		if (!delete_transient(self::API_SETUP_TRANSIENT)) {
+			return null;
+		}
 
 		return $pendingSetup['url'];
 	}

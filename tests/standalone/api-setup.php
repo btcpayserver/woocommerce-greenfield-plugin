@@ -27,6 +27,11 @@ function wp_safe_redirect($url) { throw new ApiSetupRedirect($url); }
 function wp_generate_password($length, ...$args) { return bin2hex(random_bytes($length / 2)); }
 function set_transient($key, $value, $ttl) { WebhookTestState::$transients[$key] = [$value, $GLOBALS['setup_now'] + $ttl]; return true; }
 function get_transient($key) {
+	// Test seam: lets a test return an already-read value for a transient that a
+	// concurrent request has deleted in the meantime (race simulation).
+	if (isset($GLOBALS['setup_stale_transient'])) {
+		return $GLOBALS['setup_stale_transient'];
+	}
 	$entry = WebhookTestState::$transients[$key] ?? null;
 	return $entry && $entry[1] > $GLOBALS['setup_now'] ? $entry[0] : false;
 }
@@ -56,6 +61,7 @@ function fixture(): void {
 		'btcpay_gf_webhook' => ['id' => 'old-hook', 'secret' => 'existing-secret'],
 	];
 	WebhookTestState::$transients = WebhookTestState::$notices = [];
+	unset($GLOBALS['setup_stale_transient']);
 	$GLOBALS['setup_now'] = 1000;
 	CurlClient::$requests = CurlClient::$unexpectedRequests = [];
 	CurlClient::$apiKeyData = ['permissions' => array_map(static fn($p) => $p . ':verified-store', GreenfieldApiAuthorization::REQUIRED_PERMISSIONS)];
@@ -166,6 +172,29 @@ foreach (['missing', 'wrong', 'expired', 'malformed'] as $state) {
 		check([], CurlClient::$requests, 'Reject invalid state before HTTP calls');
 	};
 }
+
+$tests['empty api key does not burn the setup state'] = static function () {
+	$_POST['apiKey'] = '';
+	runCallback();
+	check(true, isset(WebhookTestState::$transients['btcpay_gf_pending_api_setup']), 'Setup state survives a callback without api key');
+	check([], CurlClient::$requests, 'No API call for a callback without api key');
+	// The legitimate BTCPay callback that follows can still complete the setup.
+	$_POST['apiKey'] = 'submitted-key';
+	runCallback();
+	check('submitted-key', get_option('btcpay_gf_api_key'), 'Legitimate callback completes after an empty one');
+};
+$tests['setup state is single-use'] = static function () {
+	$state = $_GET['state'];
+	check('https://selected.example', GreenfieldApiHelper::consumeApiSetupState($state), 'First consume returns the pending URL');
+	check(null, GreenfieldApiHelper::consumeApiSetupState($state), 'Second consume is rejected');
+};
+$tests['concurrent setup state consumption is rejected'] = static function () {
+	// Simulate a concurrent callback that already deleted the transient after this
+	// request read it: the atomic delete becomes the single-use claim.
+	$GLOBALS['setup_stale_transient'] = get_transient('btcpay_gf_pending_api_setup');
+	unset(WebhookTestState::$transients['btcpay_gf_pending_api_setup']);
+	check(null, GreenfieldApiHelper::consumeApiSetupState($_GET['state']), 'A lost consumption race returns no URL');
+};
 
 $failures = 0;
 foreach ($tests as $name => $test) {
