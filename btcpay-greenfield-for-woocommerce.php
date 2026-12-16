@@ -9,11 +9,11 @@
  * Domain Path:     /languages
  * Version:         2.8.10
  * Requires PHP:    8.0
- * Tested up to:    7.1
+ * Tested up to:    7.2
  * Requires at least: 6.2
  * Requires Plugins: woocommerce
  * WC requires at least: 7.0
- * WC tested up to: 11.2
+ * WC tested up to: 11.3
  */
 
 use BTCPayServer\WC\Admin\Notice;
