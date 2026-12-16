@@ -123,19 +123,23 @@ namespace {
 		public function get_quantity() { return $this->quantity; }
 	}
 	class WebhookProcessingGateway extends AbstractGateway {
-		/** Test seam: simulates another request holding the delivery claim. */
+		/** Test seams: simulate another request holding the delivery claim or a DB error. */
 		public static bool $claimBusy = false;
+		public static bool $claimError = false;
 		public static array $deliveryClaims = [];
 		public function __construct() { $this->apiHelper = new GreenfieldApiHelper(); }
 		public function getPaymentMethods(): array { return ['BTC']; }
 		// Wp/Payment gateway setting access is not under test.
 		public function get_option($key, $default = false) { return $default; }
-		protected function claimWebhookDelivery(int $orderId, string $deliveryId): bool {
+		protected function claimWebhookDelivery(int $orderId, string $deliveryId): string {
+			if (self::$claimError) {
+				return self::DELIVERY_CLAIM_ERROR;
+			}
 			if (self::$claimBusy) {
-				return false;
+				return self::DELIVERY_CLAIM_BUSY;
 			}
 			self::$deliveryClaims[] = $orderId . ':' . $deliveryId;
-			return true;
+			return self::DELIVERY_CLAIM_ACQUIRED;
 		}
 		protected function releaseWebhookDeliveryClaim(int $orderId, string $deliveryId): void {
 			self::$deliveryClaims = array_values(array_diff(self::$deliveryClaims, [$orderId . ':' . $deliveryId]));
@@ -220,6 +224,14 @@ namespace {
 		}
 		WebhookProcessingState::$order = $order;
 		WebhookProcessingState::$orders = ($fixture['missingOrder'] ?? false) ? [] : [$order];
+		WebhookProcessingState::$wcGetOrder = null;
+		if (isset($fixture['reloadedOrder']) && is_array($fixture['reloadedOrder'])) {
+			$reloaded = new WC_Order();
+			foreach ($fixture['reloadedOrder'] as $key => $value) {
+				$reloaded->$key = $value;
+			}
+			WebhookProcessingState::$wcGetOrder = $reloaded;
+		}
 		WebhookProcessingState::$payload = json_encode($fixture['payload'] ?? [
 			'type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-a',
 		], JSON_THROW_ON_ERROR);
@@ -234,6 +246,7 @@ namespace {
 		}
 		\BtcpayTestPaymentGateways::$gateways = ['btcpaygf_btc_ln' => new LegacyPromotionGateway()];
 		WebhookProcessingGateway::$claimBusy = $fixture['claimBusy'] ?? false;
+		WebhookProcessingGateway::$claimError = $fixture['claimError'] ?? false;
 		WebhookProcessingGateway::$deliveryClaims = [];
 		CurlClient::$invoiceData = $fixture['invoice'] ?? ['status' => 'Settled', 'additionalStatus' => 'None', 'amount' => '100.00', 'currency' => 'USD'];
 		CurlClient::$invoiceStatus = $fixture['apiStatus'] ?? 200;
@@ -835,17 +848,39 @@ namespace {
 		checkSame('invoice-a', $result['order']['meta']['BTCPay_paid_invoice_id'], 'Repeat settlement keeps the payment reference');
 	}
 
-	// Warden 3bepur: an in-flight request owns the delivery claim; a concurrent
-	// duplicate delivery must be acknowledged without processing it a second time.
+	// Warden 3bepur + review P1: a request that cannot claim the delivery (another
+	// request is still processing it, or the claim hit a database error) must get a
+	// 503 so BTCPay keeps the delivery retryable — never a 200.
 	$result = requestWebhook([
 		'claimBusy' => true,
 		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-concurrent'],
 	]);
-	checkSame(200, $result['response'], 'Concurrent duplicate delivery is acknowledged');
+	checkSame(503, $result['response'], 'Busy delivery claim asks BTCPay to retry');
 	checkSame(0, $result['order']['completions'], 'Concurrent duplicate delivery does not complete payment twice');
 	checkSame([], $result['requests'], 'Concurrent duplicate delivery does not contact the API');
 	checkSame(false, isset($result['order']['meta']['BTCPay_processed_deliveries']), 'Concurrent duplicate delivery is not marked processed by the waiting request');
 	checkSame([], $result['claims'] ?? null, 'A lost delivery claim is not recorded as owned');
+
+	$result = requestWebhook([
+		'claimError' => true,
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-db-error'],
+	]);
+	checkSame(503, $result['response'], 'Database error while claiming asks BTCPay to retry');
+	checkSame(0, $result['order']['completions'], 'Claim database error does not process the event');
+	checkSame([], $result['requests'], 'Claim database error does not contact the API');
+	checkSame([], $result['claims'] ?? null, 'A failed claim is not recorded as owned');
+
+	// Review P1: the idempotency check runs again after the claim, on a reloaded
+	// order, so a request that claims after a concurrent request already finished
+	// this delivery skips processing and answers 200.
+	$result = requestWebhook([
+		'payload' => ['type' => 'InvoiceSettled', 'invoiceId' => 'invoice-a', 'deliveryId' => 'delivery-raced'],
+		'reloadedOrder' => ['meta' => ['BTCPay_id' => 'invoice-a', 'BTCPay_processed_deliveries' => ['delivery-raced']]],
+	]);
+	checkSame(200, $result['response'], 'Delivery finished concurrently is acknowledged with 200');
+	checkSame(0, $result['order']['completions'], 'Delivery finished concurrently is not processed again');
+	checkSame([], $result['requests'], 'Delivery finished concurrently does not contact the API');
+	checkSame(['42:delivery-raced'], $result['claims'] ?? null, 'The claiming request owns the claim until shutdown');
 
 	// The normal processing path claims the delivery before processing.
 	$result = requestWebhook([

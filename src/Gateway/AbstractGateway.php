@@ -20,6 +20,12 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	const DEFAULT_DESCRIPTION = 'You will be redirected to BTCPay to complete your purchase.';
 	private const MAX_WEBHOOK_BODY_BYTES = 262144;
 	private const WEBHOOK_DELIVERY_LOCK_TTL = 300;
+
+	// Results of claimWebhookDelivery(): the request owns the delivery, another
+	// request owns it, or the claim could not be written (database error).
+	protected const DELIVERY_CLAIM_ACQUIRED = 'acquired';
+	protected const DELIVERY_CLAIM_BUSY = 'busy';
+	protected const DELIVERY_CLAIM_ERROR = 'error';
 	public $tokenType;
 	public $primaryPaymentMethod;
 	protected $apiHelper;
@@ -603,19 +609,35 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 
 				// Atomically claim the delivery before processing it. A concurrent duplicate
 				// delivery (e.g. BTCPay's redelivery overlapping a still-running request)
-				// loses the claim and is acknowledged without processing, so payment_complete()
-				// and the stock reduction cannot run twice (Warden 3bepur). The claim is
-				// released when the request ends (shutdown), including wp_die()/fatal exits,
-				// so failed deliveries remain retryable.
+				// loses the claim and must NOT get a 200: the in-flight request may still
+				// fail, so a 503 keeps the delivery retryable (Warden 3bepur, review P1).
+				// Only deliveries that are already fully processed are acknowledged with
+				// 200 (checked above and again after acquiring the claim). The claim is
+				// released when the request ends (shutdown), including wp_die()/fatal
+				// exits, so failed deliveries remain retryable.
 				if ($deliveryId) {
 					$claimOrderId = (int) $orders[0]->get_id();
-					if (!$this->claimWebhookDelivery($claimOrderId, $deliveryId)) {
-						Logger::debug('Webhook delivery ' . $deliveryId . ' is already being processed by another request, skipping.');
-						wp_send_json_success(); // return 200 OK to not mess up BTCPay queue
+					$claimResult = $this->claimWebhookDelivery($claimOrderId, $deliveryId);
+					if ($claimResult !== self::DELIVERY_CLAIM_ACQUIRED) {
+						Logger::debug('Webhook delivery ' . $deliveryId . ' could not be claimed (' . $claimResult . '), asking BTCPay to retry.');
+						wp_die('Webhook delivery could not be claimed, please retry.', '', ['response' => 503]);
 					}
 					register_shutdown_function(function () use ($claimOrderId, $deliveryId) {
 						$this->releaseWebhookDeliveryClaim($claimOrderId, $deliveryId);
 					});
+
+					// Re-check idempotency after acquiring the claim: a concurrent request may
+					// have finished processing this delivery between the check above and our
+					// claim. Reload the order so its meta reflects that completed request
+					// (review P1: the check-then-act gap between check and lock).
+					$reloadedOrder = wc_get_order($claimOrderId);
+					if ($reloadedOrder instanceof \WC_Order) {
+						$orders[0] = $reloadedOrder;
+					}
+					if ($this->isDeliveryProcessed($orders[0], $deliveryId)) {
+						Logger::debug('Webhook delivery ' . $deliveryId . ' was processed by another request, skipping.');
+						wp_send_json_success(); // return 200 OK: delivery is fully processed
+					}
 				}
 
 				$handled = $this->processOrderStatus($orders[0], $postData);
@@ -1067,33 +1089,46 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 	 * unique option_name is the compare-and-swap, so only one concurrent request can
 	 * own a given delivery. A claim older than WEBHOOK_DELIVERY_LOCK_TTL seconds is
 	 * considered abandoned (crashed request) and is taken over once.
+	 *
+	 * @return string One of DELIVERY_CLAIM_ACQUIRED, DELIVERY_CLAIM_BUSY (another
+	 *                request owns the delivery) or DELIVERY_CLAIM_ERROR (database
+	 *                error — the caller must not acknowledge the delivery).
 	 */
-	protected function claimWebhookDelivery(int $orderId, string $deliveryId): bool {
+	protected function claimWebhookDelivery(int $orderId, string $deliveryId): string {
 		global $wpdb;
 
 		if (!is_object($wpdb) || empty($wpdb->options)) {
 			// No WordPress database layer available (e.g. unit-test harness).
-			return true;
+			return self::DELIVERY_CLAIM_ACQUIRED;
 		}
 
 		$lockName = $this->getWebhookDeliveryLockName($orderId, $deliveryId);
-		$inserted = $wpdb->query(
-			$wpdb->prepare(
-				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
-				$lockName,
-				(string) time()
-			)
-		);
-		if ($inserted) {
-			return true;
+		$insertSql = "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')";
+
+		$inserted = $wpdb->query($wpdb->prepare($insertSql, $lockName, (string) time()));
+		if ($inserted === false) {
+			return self::DELIVERY_CLAIM_ERROR;
+		}
+		if ($inserted > 0) {
+			return self::DELIVERY_CLAIM_ACQUIRED;
 		}
 
 		// A claim exists. Take it over only when it is stale.
-		$claimedAt = $wpdb->get_var(
-			$wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $lockName)
-		);
-		if ($claimedAt === null || (int) $claimedAt > time() - self::WEBHOOK_DELIVERY_LOCK_TTL) {
-			return false;
+		$claimedAt = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $lockName));
+		if ($claimedAt === null) {
+			if (!empty($wpdb->last_error)) {
+				return self::DELIVERY_CLAIM_ERROR;
+			}
+			// The row disappeared between INSERT IGNORE and SELECT (the owner just
+			// released it): try to claim again once.
+			$inserted = $wpdb->query($wpdb->prepare($insertSql, $lockName, (string) time()));
+			if ($inserted === false) {
+				return self::DELIVERY_CLAIM_ERROR;
+			}
+			return $inserted > 0 ? self::DELIVERY_CLAIM_ACQUIRED : self::DELIVERY_CLAIM_BUSY;
+		}
+		if ((int) $claimedAt > time() - self::WEBHOOK_DELIVERY_LOCK_TTL) {
+			return self::DELIVERY_CLAIM_BUSY;
 		}
 
 		$deleted = $wpdb->query(
@@ -1103,19 +1138,19 @@ abstract class AbstractGateway extends \WC_Payment_Gateway {
 				(string) $claimedAt
 			)
 		);
+		if ($deleted === false) {
+			return self::DELIVERY_CLAIM_ERROR;
+		}
 		if (!$deleted) {
-			return false;
+			return self::DELIVERY_CLAIM_BUSY;
 		}
 
-		$inserted = $wpdb->query(
-			$wpdb->prepare(
-				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
-				$lockName,
-				(string) time()
-			)
-		);
+		$inserted = $wpdb->query($wpdb->prepare($insertSql, $lockName, (string) time()));
+		if ($inserted === false) {
+			return self::DELIVERY_CLAIM_ERROR;
+		}
 
-		return (bool) $inserted;
+		return $inserted > 0 ? self::DELIVERY_CLAIM_ACQUIRED : self::DELIVERY_CLAIM_BUSY;
 	}
 
 	/**
