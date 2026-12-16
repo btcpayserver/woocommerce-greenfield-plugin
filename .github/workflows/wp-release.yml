@@ -18,8 +18,12 @@ jobs:
         uses: php-actions/composer@v6
         with:
           dev: no
-          php_version: 8.0
-          php_extensions: bcmath
+          # Keep the version quoted: YAML parses an unquoted 8.0 as a float (8),
+          # which made the action silently build the newest PHP 8.x image.
+          # mbstring is required by btcpayserver/btcpayserver-greenfield-php and
+          # is not compiled into the official PHP 8.6 CLI image anymore.
+          php_version: "8.4"
+          php_extensions: bcmath mbstring
 
       - name: Install WP-CLI
         run: |
