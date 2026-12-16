@@ -38,7 +38,13 @@ namespace {
 		return true;
 	}
 	function delete_option($key) { unset(WebhookTestState::$options[$key]); return true; }
-	function delete_transient($key) { unset(WebhookTestState::$transients[$key]); return true; }
+	function delete_transient($key) {
+		if (!array_key_exists($key, WebhookTestState::$transients)) {
+			return false;
+		}
+		unset(WebhookTestState::$transients[$key]);
+		return true;
+	}
 	function wp_unslash($value) {
 		if (is_array($value)) {
 			return array_map('wp_unslash', $value);
